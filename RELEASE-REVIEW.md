@@ -1,3 +1,12 @@
+# Vault View 0.5.4 — release review
+
+Reviewed on 2026-12-04 against Hermes `5278d45c0fb04abaef29579ca49cf5311dbe6d43` (Desktop SDK, catalog admission policy, entry schema and Desktop lint). Both JavaScript entry points in Git have SHA-256 `9b2f8c08fd5d8e6e99807a3270f172d34c08ac12408f8850ff48ec2fb54e4dba`. The release manifest identifies the exact source commit.
+
+- Reading mode routes note and attachment targets within the configured vault, labels local HTML and marks external links. The right-hand Links panel uses the same destination types.
+- Explicitly opened HTML uses the SDK SandboxedFrame with its default isolation and an additional restrictive content security policy. It retains the page's own policies. Compatible local scripts and stylesheets are resolved within the page directory. Pages requiring their original location offer an explicit original-file action. The agent, opt-in settings and minimum Hermes version are unchanged.
+- Passed the official plugin validator, upstream Desktop surface and review-cue lint, version identity checks, the core and Chromium browser suites, including English/French locale, remote-image opt-in, link routing, isolated script interaction and original-policy fallback. Real WSL fixtures covered Unicode I/O, previews, inventory and Canvas creation. POSIX delivery, file races, transcript actions and the installed gateway classifier checks passed.
+- Live evidence for the fix before the patch-version increment came from Windows Desktop with a WSL Unix gateway. A linked self-contained page opened inside Hermes and its interactive controls changed the displayed content. Another page needed its original location and the explicit file action revealed its folder in Explorer. Native macOS/Linux Desktop, a fresh install, restart and the full cross-conversation UI matrix were not repeated for 0.5.4.
+
 # Vault View 0.5.3 — release review
 
 Reviewed 2026-12-04 against Hermes upstream `aadbd976e18cb412bed8ae0b3e576882bb1882f0` (Desktop SDK shell/slot matrix, catalog policy and entry schema). Mind map creation uses the existing session-scoped gateway file transport and JSON Canvas 1.0. Publishing a complete new file requires a destination filesystem supporting hard links. No additional SDK import, external request, composer mutation or platform claim.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 - 2026-12-04
+
+- Distinguish internal notes, local HTML pages and external links in reading mode and in the contextual Links list. Open HTML in an isolated tab and offer to open the original HTML file when a page requires its original location.
+
 ## 0.5.3 - 2026-12-04
 
 - Restore vault validation, scanning and reading on session-scoped gateways. Distinguish a missing Obsidian marker from connection, execution and response failures.

@@ -1,4 +1,4 @@
-# Conversation → Vault View 0.5.3
+# Conversation → Vault View 0.5.4
 
 For a requested file, use `vault_view_present_note` and include its returned `media` value **exactly once**. Do not also emit `::vault-note`: Desktop already renders the attachment as a Vault View card, and clients without the plugin show the directive as raw text. The tool returns this delivery guidance in English and French; it does not modify another plugin or skill. The legacy directive below is only for Desktop-only navigation and older conversations.
 
@@ -14,7 +14,7 @@ The directive renders a compact Markdown file card with its filename, **Download
 
 The action accepts only relative Markdown paths in the configured vault. Absolute paths, protocols, traversal, control characters, encoded paths and internal metadata/trash paths are refused. Existing canonical containment/stat checks also reject missing notes and symlink escapes. No external opener or protocol protection changes are introduced.
 
-Compatibility is feature-detected: requires the public SDK `TRANSCRIPT_DIRECTIVE_AREA`, directive `sessionId` and focused-session atoms, plus the existing Vault View Unix/WSL transport. On unsupported/disabled clients the directive may stay literal or refuse; use the native Vault View palette/open-tab bridge instead. Version 0.5.3 uses the public SDK without a core patch, new runtime dependency or settings migration.
+Compatibility is feature-detected: requires the public SDK `TRANSCRIPT_DIRECTIVE_AREA`, directive `sessionId` and focused-session atoms, plus the existing Vault View Unix/WSL transport. On unsupported/disabled clients the directive may stay literal or refuse; use the native Vault View palette/open-tab bridge instead. Version 0.5.4 uses the public SDK without a core patch, new runtime dependency or settings migration.
 
 ## Client installation and activation
 

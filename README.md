@@ -6,14 +6,20 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.3.**
+**Version v0.5.4.**
 [![Install in Hermes Desktop](https://img.shields.io/badge/Install%20in-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 ![Vault View displaying a linked Markdown note, explorer, outline, and graph inside Hermes Desktop](screenshots/vault-view-light.png)
 
 Vault View brings your Markdown knowledge base into the conversation. Find a note, ask Hermes to create or update it, follow its links, and keep several notes open in a workspace designed for a vault—not a generic file preview.
 
-## What is new in 0.5.3
+## Reading links in 0.5.4
+
+Click an underlined note link to navigate inside the vault. **HTML** opens a local page in an isolated Hermes tab. **↗** marks an external link. The left panel is the file explorer. Open **Links** in the right panel for a list of targets and their types.
+
+Self-contained HTML and local classic scripts and stylesheets in the page folder can be previewed. A page that requires its original origin offers **Open original HTML file**. The preview keeps the page’s content security policy.
+
+## Previous changes in 0.5.3
 
 - Validate and scan the vault through the active gateway session. Connection failures retain the last inventory and open note.
 - Choose **New mind map** in the explorer or a folder menu. Enter the central topic, optional branches (one per line), and destination folder. Vault View opens the resulting Obsidian-compatible `.canvas` file. Open it in Obsidian to edit its cards and connections later.

@@ -219,8 +219,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
       const closed = !dialog.isConnected
       image.dataset.localPath = '/vault/synthetic.png'
       image.dataset.vaultRoot = '/vault'
-      const originalCanonical = canonicalVaultImagePath
-      canonicalVaultImagePath = async path => path
+      const originalCanonical = canonicalVaultFilePath
+      canonicalVaultFilePath = async path => path
       const originalRead = readVaultFileBytes
       let checked = false
       readVaultFileBytes = async (_, cancelled) => { checked = cancelled(); return new Uint8Array([1, 2, 3]) }
@@ -231,7 +231,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
         local.close()
         image.remove()
         return { opened, zoomed, closed, loadedOriginal, checked }
-      } finally { readVaultFileBytes = originalRead; canonicalVaultImagePath = originalCanonical }
+      } finally { readVaultFileBytes = originalRead; canonicalVaultFilePath = originalCanonical }
     })
     assert.equal(imageDetail.opened, true)
     assert.equal(imageDetail.zoomed, true)
@@ -376,5 +376,38 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
     assert.equal(await page.locator('.ov-reading-page').count(), 1)
     assert.match(await page.locator('#mount').innerText(), /Entire replacement/)
     console.log('Vault View browser reading: OK (button, scroll, full-text search, edit handoff, content reset)')
+    const linkCheck = await page.evaluate(async () => {
+      const opts = { currentPath: '/vault/notes/A.md', vaultPath: '/vault', allFiles: ['/vault/notes/B.md'], allAssets: [] }
+      const links = displayedNoteLinks('[Page](site%20files/index.html) · [[B]] · [Web](https://example.test/a.md?q=a%26b) · [Local](file:///C:/Vault/notes/site%20files/index.html) · `[code](x.html)`', opts)
+      const paths = new Set([...opts.allFiles, '/vault/notes/site files/index.html'])
+      const resolve = (raw, wiki = false) => resolveReadingLink(raw, wiki, opts.currentPath, opts.vaultPath, paths, ['C:/Vault'])
+      const originalRead = readNoteForNavigation, originalBytes = readVaultFileBytes, originalCanonical = canonicalVaultFilePath
+      let restricted = false
+      const reads = []
+      try {
+        canonicalVaultFilePath = async path => path
+        readNoteForNavigation = async () => ({ content: '<html><head>' + (restricted ? '<meta http-equiv="Content-Security-Policy" content="script-src &apos;self&apos;">' : '') + '<script defer src="app.js"></script></head><body><button>Test</button></body></html>' })
+        readVaultFileBytes = async path => { reads.push(path); return new TextEncoder().encode("document.querySelector('button').onclick = () => document.body.dataset.clicked = 'yes'") }
+        const src = await localHtmlPageUrl('/vault/notes/site files/index.html', '/vault', () => false)
+        const frame = document.createElement('iframe')
+        frame.id = 'test-html-page'
+        frame.setAttribute('sandbox', 'allow-scripts')
+        frame.src = src
+        document.body.append(frame)
+        restricted = true
+        let needsOriginal = false
+        try { await localHtmlPageUrl('/vault/notes/site files/index.html', '/vault', () => false) }
+        catch (error) { needsOriginal = error.message === t('originalPageRequired') }
+        return { targets: links.map(l => resolve(l.raw, l.wiki)), needsOriginal, reads, blocked: [resolve('../outside/missing.html'), resolve('file:///C:/Vault-other/notes/site%20files/index.html'), resolve('javascript:void(0)')].map(x => x.kind) }
+      } finally { readNoteForNavigation = originalRead; readVaultFileBytes = originalBytes; canonicalVaultFilePath = originalCanonical }
+    })
+    assert.deepEqual(linkCheck.targets.map(x => x.path || x.url), ['/vault/notes/site files/index.html', '/vault/notes/B.md', 'https://example.test/a.md?q=a%26b', '/vault/notes/site files/index.html'])
+    assert.deepEqual(linkCheck.blocked, Array(3).fill('linkUnavailable'))
+    assert.equal(linkCheck.needsOriginal, true)
+    assert.deepEqual(linkCheck.reads, ['/vault/notes/site files/app.js'])
+    const preview = page.frameLocator('#test-html-page')
+    await preview.getByRole('button', { name: 'Test' }).click()
+    assert.equal(await preview.locator('body').getAttribute('data-clicked'), 'yes')
+    console.log('Vault View browser note links: OK (local and external routing, Windows vault mapping, sidebar, interactive HTML and original page policy)')
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

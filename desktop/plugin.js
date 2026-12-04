@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 
 const ID = 'vault-view'
 const NAME = 'Vault View'
-const VERSION = '0.5.3'
+const VERSION = '0.5.4'
 const VAULT_PATH_DEFAULT = ''
 const VAULT_ENV_KEY = 'WIKI_PATH'
 const STORAGE_VAULT_PATH = ID + ':vault-path'
@@ -37,6 +37,16 @@ const workspaceActiveTab = new Map()
 
 const LOCALES = {
   en: {
+    noteLinks: 'Links',
+    originalPage: 'Open original HTML file',
+    originalPageRequired: 'This page requires its original location to load its resources. Open the original file. If its associated application is unavailable, open the selected file from the file manager.',
+    linkNote: "Vault note",
+    linkFile: "Vault file",
+    linkHtml: "Local HTML page",
+    linkExternal: "External link",
+    linkUnavailable: "Unavailable link",
+    linkUnavailableHint: "This target cannot be opened from this vault. Use a vault-relative path for a local file.",
+    linkHeadingMissing: "Heading not found in the note.",
     newMindMap: 'New mind map',
     mapTopic: 'Central topic',
     mapBranches: 'Branches (one per line)',
@@ -245,6 +255,16 @@ const LOCALES = {
     description: 'Viewer and editor for Obsidian-compatible vaults. Standalone Hermes Desktop plugin.', attachActive: 'Attach the active Vault View note content'
   },
   fr: {
+    noteLinks: 'Liens',
+    originalPage: 'Ouvrir le fichier HTML d’origine',
+    originalPageRequired: 'Cette page doit être ouverte à son emplacement d’origine pour charger ses ressources. Si l’application associée est indisponible, ouvrez le fichier sélectionné dans l’explorateur.',
+    linkNote: "Note du vault",
+    linkFile: "Fichier du vault",
+    linkHtml: "Page HTML locale",
+    linkExternal: "Lien externe",
+    linkUnavailable: "Lien indisponible",
+    linkUnavailableHint: "Cette cible ne peut pas être ouverte depuis ce vault. Pour un fichier local, utilisez un chemin relatif au vault ou à la note.",
+    linkHeadingMissing: "Titre introuvable dans la note.",
     newMindMap: 'Nouvelle carte mentale',
     mapTopic: 'Sujet central',
     mapBranches: 'Branches (une par ligne)',
@@ -1329,55 +1349,123 @@ async function launchWindowsAssociation(target) {
 const attachmentPreviewPanes = new Map()
 function attachmentPreviewKind(path) {
   const extension = basename(path).split('.').pop().toLowerCase()
+  if (/^html?$/.test(extension)) return 'html'
   if (/^(png|jpe?g|gif|webp|bmp|avif|svg)$/.test(extension)) return 'image'
-  if (/^(txt|text|log|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|xml|html?|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|rs|go|java|kt|c|h|cpp|hpp|cs|php|sh|ps1|sql|md|mdx)$/.test(extension)) return 'text'
+  if (/^(txt|text|log|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|xml|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|rs|go|java|kt|c|h|cpp|hpp|cs|php|sh|ps1|sql|md|mdx)$/.test(extension)) return 'text'
   return ''
 }
 
-async function openVaultAttachment(path) {
+async function openVaultAttachment(path, vaultPath = vaultSessionContext.vaultPath, allowSystemFallback = true) {
   const cleanPath = validDetectedPath(path)
   if (!cleanPath) return false
   const kind = attachmentPreviewKind(cleanPath)
-  if (!kind || !host || typeof host.openWorkspace !== 'function') return openVaultFile(cleanPath)
+  function unavailable() {
+    if (allowSystemFallback) return openVaultFile(cleanPath)
+    notifyError(new Error(t('pageUnavailable')), NAME)
+    return false
+  }
+  if (!kind || !host || typeof host.openWorkspace !== 'function') return unavailable()
   const id = ID + ':attachment:' + encodeURIComponent(cleanPath)
   try {
     const close = host.openWorkspace(id, {
       title: basename(cleanPath), minWidth: '20rem',
+      dock: { pane: 'plugin-workspace:' + activeVaultTabId, pos: 'center' },
       onClose: function() { attachmentPreviewPanes.delete(id) },
-      render: function() { return jsx(AttachmentPreview, { path: cleanPath, kind: kind }) },
+      render: function() { return jsx(AttachmentPreview, { path: cleanPath, kind: kind, vaultPath: vaultPath }) },
     })
     attachmentPreviewPanes.set(id, close)
     return true
   } catch (error) {
     reportPluginError('attachment preview failed', error)
-    return openVaultFile(cleanPath)
+    return unavailable()
   }
 }
 
-function AttachmentPreview({ path, kind }) {
+async function localHtmlPageUrl(path, vaultPath, cancelled) {
+  const readPath = await canonicalVaultFilePath(path, vaultPath)
+  const page = await readNoteForNavigation(readPath, cancelled)
+  // This detached document has no browsing context. Prepare resources before the guest loads.
+  const doc = document.implementation.createHTMLDocument('')
+  doc.documentElement.innerHTML = page.content
+  doc.querySelectorAll('base, meta[http-equiv="refresh" i]').forEach(node => node.remove())
+  const pagePolicies = Array.from(doc.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]'), node => {
+    const directives = new Map()
+    for (const part of node.content.split(';')) {
+      const [key, ...values] = part.trim().toLowerCase().split(/\s+/)
+      if (key && !directives.has(key)) directives.set(key, values)
+    }
+    return directives
+  })
+  const policy = doc.createElement('meta')
+  policy.httpEquiv = 'Content-Security-Policy'
+  policy.content = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
+  doc.head.prepend(policy)
+  const directory = dirname(readPath)
+  const resources = new Map()
+  for (const node of doc.querySelectorAll('script[src], link[rel~="stylesheet" i][href]')) {
+    const script = node.tagName === 'SCRIPT'
+    const attribute = script ? 'src' : 'href'
+    const raw = node.getAttribute(attribute)
+    if (/^data:/i.test(raw)) continue
+    const relative = cleanMarkdownTarget(raw.split(/[?#]/)[0])
+    if (!relative || /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(relative)) continue
+    if (!(script ? /\.(?:js|mjs)$/i : /\.css$/i).test(relative)) continue
+    const directive = script ? 'script-src' : 'style-src'
+    if (pagePolicies.some(rules => {
+      const allowed = rules.get(directive + '-elem') || rules.get(directive) || rules.get('default-src')
+      return allowed && !allowed.includes('data:')
+    })) throw Object.assign(new Error(t('originalPageRequired')), { code: 'HTML_ORIGINAL_REQUIRED' })
+    const candidate = normalizeAbsolutePath(joinPath(directory, relative))
+    if (!pathContains(directory, candidate) || relative.split('/').some(part => part !== '.' && part.startsWith('.'))) continue
+    if (cancelled()) return ''
+    const resource = await canonicalVaultFilePath(candidate, directory)
+    if (!(script ? /\.(?:js|mjs)$/i : /\.css$/i).test(resource) || relativeToRoot(directory, resource).split('/').some(part => part.startsWith('.'))) continue
+    if (!resources.has(resource)) {
+      const bytes = await readVaultFileBytes(resource, cancelled)
+      resources.set(resource, 'data:' + (script ? 'text/javascript' : 'text/css') + ';base64,' + encodeBase64Bytes(bytes))
+    }
+    node.setAttribute(attribute, resources.get(resource))
+  }
+  return 'data:text/html;charset=utf-8;base64,' + bytesToBase64('<!doctype html>' + doc.documentElement.outerHTML)
+}
+
+function AttachmentPreview({ path, kind, vaultPath }) {
   const t = useVaultI18n()
   const [result, setResult] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState('')
   useEffect(function() {
     let cancelled = false
-    setResult(null); setFailed(false)
-    const read = kind === 'image' ? loadImageDataUrl(path) : readNoteForNavigation(path, function() { return cancelled }).then(function(snapshot) { return snapshot.content })
-    read.then(function(value) {
-      if (!cancelled) { if (kind === 'image' && !value) setFailed(true); else setResult(value) }
+    setResult(null); setFailure('')
+    async function load() {
+      if (kind === 'html') return localHtmlPageUrl(path, vaultPath, () => cancelled)
+      if (kind === 'image') return loadImageDataUrl(path)
+      const snapshot = await readNoteForNavigation(path, () => cancelled)
+      return snapshot.content
+    }
+    load().then(function(value) {
+      if (cancelled) return
+      if (kind === 'image' && !value) setFailure(t('messagePreviewUnavailableUseTheExternalApplicationButton'))
+      else setResult(value)
     }).catch(function(error) {
-      if (!cancelled) { setFailed(true); reportPluginError('attachment preview failed', error) }
+      if (cancelled) return
+      if (error.code === 'HTML_ORIGINAL_REQUIRED') setFailure(t('originalPageRequired'))
+      else {
+        setFailure(t('messagePreviewUnavailableUseTheExternalApplicationButton'))
+        reportPluginError('attachment preview failed', error)
+      }
     })
     return function() { cancelled = true }
-  }, [path, kind])
+  }, [path, kind, vaultPath])
   return jsxs('section', { style: { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, background: 'var(--ui-bg-editor)', color: 'var(--foreground)' }, children: [
     jsxs('div', { style: { display: 'flex', alignItems: 'center', padding: '8px', gap: '8px' }, children: [
       jsx('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }, children: basename(path) }),
-      jsx('button', { type: 'button', title: t('openDefault'), 'aria-label': t('openDefault'), onClick: function() { openVaultFile(path) }, children: jsx(Codicon, { name: 'link-external', size: '1rem' }) }),
+      jsx('button', { type: 'button', title: t(kind === 'html' ? 'originalPage' : 'openDefault'), 'aria-label': t(kind === 'html' ? 'originalPage' : 'openDefault'), onClick: function() { openVaultFile(path) }, children: jsx(Codicon, { name: 'link-external', size: '1rem' }) }),
       jsx('button', { type: 'button', title: t('revealFile'), 'aria-label': t('revealFile'), onClick: function() { revealVaultFile(path) }, children: jsx(Codicon, { name: 'folder-opened', size: '1rem' }) }),
     ] }),
-    jsx('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '12px' }, children: failed
-      ? jsx('p', { role: 'status', children: t('messagePreviewUnavailableUseTheExternalApplicationButton') })
+    jsx('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '12px' }, children: failure
+      ? jsxs('div', { children: [jsx('p', { role: 'status', children: failure }), kind === 'html' ? jsx('button', { type: 'button', onClick: () => openVaultFile(path), children: t('originalPage') }) : null] })
       : result === null ? jsx(LoadingIndicator, { label: t('loading') })
+      : kind === 'html' ? jsx(SandboxedFrame, { src: result, title: basename(path), className: 'ov-browser-frame', style: { width: '100%', height: '100%', border: 0 } })
       : kind === 'image' ? jsx('img', { src: result, alt: basename(path), 'data-local-path': path, decoding: 'async', style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', cursor: 'zoom-in' }, onClick: function(event) { openImageDetail(event.currentTarget) } })
       : jsx('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }, children: jsx('code', { children: result }) }) }),
   ] })
@@ -2339,8 +2427,14 @@ function cleanMarkdownTarget(src) {
   }
 }
 
+function unwrapMarkdownTarget(value) {
+  const raw = String(value || '').trim()
+  if (raw.startsWith('<') && raw.includes('>')) return raw.slice(1, raw.indexOf('>'))
+  return raw.replace(/\s+["'][^"']*["']$/, '')
+}
+
 function normalizeExternalMarkdownHref(href) {
-  const clean = cleanMarkdownTarget(href)
+  const clean = unwrapMarkdownTarget(href)
   if (/^\/\//.test(clean)) return 'https:' + clean
   if (/^www\./i.test(clean)) return 'https://' + clean
   return /^(?:https?|mailto|tel):/i.test(clean) ? clean : ''
@@ -2360,6 +2454,66 @@ async function openExternalMarkdownHref(href) {
   } catch {}
   notifyError(new Error(t('messageTheSystemBrowserIsUnavailable')), t('messageCouldNotOpenTheLink'))
   return false
+}
+
+
+function readingLinkKind(raw, wiki) {
+  const href = unwrapMarkdownTarget(raw)
+  if (!wiki && normalizeExternalMarkdownHref(href)) return 'linkExternal'
+  if (/^[a-z][a-z\d+.-]*:/i.test(href) && !/^file:\/\/\//i.test(href)) return 'linkUnavailable'
+  const name = cleanMarkdownTarget(href.split(/[?#]/)[0])
+  if (/\.html?$/i.test(name)) return 'linkHtml'
+  return /\.[^./]+$/.test(name) && !/\.md$/i.test(name) ? 'linkFile' : 'linkNote'
+}
+
+function displayedNoteLinks(content, options) {
+  // Template contents stay inert, including images, while we collect only rendered links.
+  const template = document.createElement('template')
+  template.innerHTML = marked.parse(parseFrontmatter(content).body, options)
+  const links = new Map()
+  for (const anchor of template.content.querySelectorAll('a[data-wikilink], a[data-markdown-href]')) {
+    const wiki = anchor.hasAttribute('data-wikilink')
+    const raw = anchor.getAttribute(wiki ? 'data-wikilink' : 'data-markdown-href')
+    const key = (wiki ? 'wiki:' : 'md:') + raw
+    if (!links.has(key)) links.set(key, { key, raw, wiki, label: anchor.textContent, kind: readingLinkKind(raw, wiki) })
+  }
+  return Array.from(links.values())
+}
+
+function resolveReadingLink(raw, wiki, currentPath, vaultPath, paths, nativeRoots = []) {
+  const href = unwrapMarkdownTarget(raw)
+  const kind = readingLinkKind(href, wiki)
+  if (kind === 'linkExternal') return { kind, url: normalizeExternalMarkdownHref(href) }
+  if (kind === 'linkUnavailable') return { kind }
+  const hash = href.indexOf('#')
+  const heading = hash < 0 ? '' : cleanMarkdownTarget(href.slice(hash + 1))
+  const target = cleanMarkdownTarget(href.split(/[?#]/)[0])
+  if (!target) return heading ? { kind, path: currentPath, heading } : { kind: 'linkUnavailable' }
+  const root = normalizeAbsolutePath(vaultPath)
+  const localUrl = /^file:\/\/\//i.test(target)
+  let name = localUrl ? target.slice(7) : target
+  if (localUrl && /^\/[a-z]:\//i.test(name)) {
+    const windowsPath = normalizeAbsolutePath(name.slice(1))
+    const nativeRoot = nativeRoots.map(normalizePath).find(path => /^[a-z]:\//i.test(path) && isPathInsideVault(windowsPath, path))
+    if (!nativeRoot) return { kind: 'linkUnavailable' }
+    name = joinPath(root, windowsPath.slice(nativeRoot.length))
+  }
+  if (/[\x00-\x1f]/.test(name)) return { kind: 'linkUnavailable' }
+  const candidates = name.startsWith('/') ?
+    [name, ...(!localUrl ? [joinPath(root, name)] : [])] :
+    [joinPath(dirname(currentPath), name), joinPath(root, name)]
+  for (const candidate of candidates) {
+    const normal = normalizeAbsolutePath(candidate)
+    if (!isPathInsideVault(normal, root)) continue
+    for (const path of [normal, normal + '.md']) {
+      if (paths.has(path)) return { kind, path, heading }
+    }
+  }
+  if (wiki && !name.includes('/')) {
+    const matches = Array.from(paths).filter(path => isPathInsideVault(path, root) && (basename(path).toLowerCase() === name.toLowerCase() || basename(path).toLowerCase() === name.toLowerCase() + '.md'))
+    if (matches.length === 1) return { kind, path: matches[0], heading }
+  }
+  return { kind: 'linkUnavailable' }
 }
 
 function browserTabLabel(url) {
@@ -2495,17 +2649,17 @@ function canonicalPathCommand(cleanPath, vaultPath) {
   return 'case "$(uname -s)" in Darwin) root=$(realpath ' + quotedRoot + ') && target=$(realpath ' + quotedPath + ');; *) root=$(realpath -e -- ' + quotedRoot + ') && target=$(realpath -e -- ' + quotedPath + ');; esac && if [ "$root" = / ]; then printf "%s\\n%s" "$root" "$target"; else case "$target" in "$root"|"$root"/*) printf "%s\\n%s" "$root" "$target";; esac; fi'
 }
 
-async function canonicalVaultImagePath(path, vaultPath) {
+async function canonicalVaultFilePath(path, vaultPath) {
   const cleanPath = normalizeAbsolutePath(path)
   const root = normalizeAbsolutePath(vaultPath)
-  if (!vaultPath || !isPathInsideVault(cleanPath, root)) throw new Error('Image outside vault')
+  if (!vaultPath || !isPathInsideVault(cleanPath, root)) throw new Error(t('linkUnavailableHint'))
   const resolved = getStdout(await shellExec(canonicalPathCommand(cleanPath, root))).split(/\r?\n/).map(normalizePath)
-  if (!resolved[0] || !resolved[1] || !isPathInsideVault(resolved[1], resolved[0])) throw new Error('Image outside vault or unavailable')
+  if (!resolved[0] || !resolved[1] || !isPathInsideVault(resolved[1], resolved[0])) throw new Error(t('linkUnavailableHint'))
   return resolved[1]
 }
 
 async function loadImageDataUrl(path, force = false, vaultPath = vaultSessionContext.vaultPath) {
-  const cleanPath = await canonicalVaultImagePath(path, vaultPath)
+  const cleanPath = await canonicalVaultFilePath(path, vaultPath)
   if (imageLoadPromises.has(cleanPath)) return imageLoadPromises.get(cleanPath)
   const pending = (async function() {
     const revision = await vaultFileSignature(cleanPath)
@@ -2650,22 +2804,29 @@ function renderInline(text, currentPath, vaultPath, allFiles, allAssets) {
     const cleanAlt = size ? decodedAlt.slice(0, -size[0].length) : decodedAlt
     return keepHtml(renderImage(cleanAlt, decodeInlineCapture(src), currentPath, vaultPath, allAssets, size ? size[1] : '', false))
   })
-  value = value.replace(/&lt;((?:https?:\/\/|mailto:|tel:)[^\s&]+)&gt;/gi, function(_, href) {
+  value = value.replace(/&lt;((?:https?:\/\/|mailto:|tel:)(?:(?!&gt;)[^\s])+)&gt;/gi, function(_, href) {
     const cleanHref = decodeInlineCapture(href)
-    return keepHtml('<a href="' + escapeAttr(cleanHref) + '" data-markdown-href="' + escapeAttr(cleanHref) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(cleanHref) + '</a>')
+    return keepHtml('<a data-link-kind="linkExternal" title="' + escapeAttr(t('linkExternal') + ' · ' + cleanHref) + '" href="' + escapeAttr(cleanHref) + '" data-markdown-href="' + escapeAttr(cleanHref) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(cleanHref) + '</a>')
   })
-  value = value.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, label, href) {
+  value = value.replace(/\[([^\]]+)\]\(((?:&lt;(?:(?!&gt;).)+&gt;|[^()\n]|\([^()\n]*\))+)\)/g, function(_, label, href) {
     const cleanHref = decodeInlineCapture(href)
+    const kind = readingLinkKind(cleanHref, false)
     const safeHref = normalizeExternalMarkdownHref(cleanHref) || '#'
-    return keepHtml('<a href="' + escapeAttr(safeHref) + '" data-markdown-href="' + escapeAttr(cleanHref) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>')
+    return keepHtml('<a data-link-kind="' + kind + '" title="' + escapeAttr(t(kind) + ' · ' + cleanHref) + '" href="' + escapeAttr(safeHref) + '" data-markdown-href="' + escapeAttr(cleanHref) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>')
   })
   value = value.replace(/\[\[(.+?)(?:\|(.+?))?\]\]/g, function(_, name, label) {
     const cleanName = decodeInlineCapture(name)
     const cleanLabel = decodeInlineCapture(label || name)
     const resolved = resolveWikilink(cleanName, allFiles)
     const textLabel = escapeHtml(cleanLabel)
-    const className = resolved && resolved.path ? 'ov-md-wikilink' : 'ov-md-wikilink ov-md-missing'
-    return keepHtml('<a href="#" class="' + className + '" data-wikilink="' + escapeAttr(cleanName) + '">' + textLabel + '</a>')
+    const className = readingLinkKind(cleanName, true) !== 'linkNote' || (resolved && resolved.path) ? 'ov-md-wikilink' : 'ov-md-wikilink ov-md-missing'
+    return keepHtml('<a data-link-kind="' + readingLinkKind(cleanName, true) + '" title="' + escapeAttr(t(readingLinkKind(cleanName, true)) + ' · ' + cleanName) + '" href="#" class="' + className + '" data-wikilink="' + escapeAttr(cleanName) + '">' + textLabel + '</a>')
+  })
+  value = value.replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<>\u0000]+)/gi, function(_, prefix, raw) {
+    let end = raw.replace(/[.,;:!?]+$/, '')
+    if (end.endsWith(')') && end.split(')').length > end.split('(').length) end = end.slice(0, -1)
+    const url = decodeInlineCapture(end)
+    return prefix + keepHtml('<a data-link-kind="linkExternal" title="' + escapeAttr(t('linkExternal') + ' · ' + url) + '" href="' + escapeAttr(normalizeExternalMarkdownHref(url)) + '" data-markdown-href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">' + end + '</a>') + raw.slice(end.length)
   })
   value = value.replace(/(^|[\s(\[{:;,!?])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu, function(_, prefix, tag) {
     return prefix + keepHtml('<span class="ov-md-tag" data-tag="' + escapeAttr(tag) + '">#' + escapeHtml(tag) + '</span>')
@@ -3641,7 +3802,7 @@ let imageDetailDialog = null
 async function readImageOriginal(path, isCancelled, vaultPath = vaultSessionContext.vaultPath) {
   vaultForegroundReads++
   try {
-    path = await canonicalVaultImagePath(path, vaultPath)
+    path = await canonicalVaultFilePath(path, vaultPath)
     const signature = await vaultFileSignature(path)
     if (isCancelled && isCancelled()) throw Object.assign(new Error(t('messageReadCancelled')), { code: 'FILE_READ_CANCELLED' })
     const cached = originalImageCache.get(path)
@@ -4329,6 +4490,10 @@ function styles() {
       '.ov-md .ov-callout-warning,.ov-md .ov-callout-question{background:color-mix(in srgb,var(--ui-accent) 14%,transparent);}',
       '.ov-md .ov-callout-danger,.ov-md .ov-callout-failure,.ov-md .ov-callout-bug{border-left-width:6px;background:color-mix(in srgb,var(--ui-accent) 19%,transparent);}',
       '.ov-md a{color:var(--ui-accent);cursor:pointer;text-decoration:none;}',
+      '.ov-md a[data-link-kind]{text-decoration:underline;text-underline-offset:.16em;}',
+      '.ov-md a[data-link-kind="linkExternal"]::after{content:" ↗";}',
+      '.ov-md a[data-link-kind="linkHtml"]::after{content:" HTML";font-size:.75em;font-weight:600;}',
+      '.ov-md a[data-link-kind="linkUnavailable"]{text-decoration-style:dotted;}',
       '.ov-md a:hover{text-decoration:underline;}',
       '.ov-md .ov-md-missing{color:var(--ui-text-tertiary);}',
       '.ov-md .ov-md-tag{display:inline-block;border:1px solid var(--ui-accent);border-radius:var(--radius-lg,8px);color:var(--ui-accent);padding:0 5px;line-height:1.45;}',
@@ -5152,10 +5317,36 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
     await copyObsidianNoteLink(path, vaultPath)
   }, [vaultPath])
 
-  const navigateWiki = useCallback(function(name) {
-    const resolved = resolveWikilink(name, files)
-    if (resolved && resolved.path) openNote(resolved.path)
-  }, [files, openNote])
+  const visibleLinks = useMemo(function() {
+    if (!rightVisible || rightTab !== 'backlinks' || !activePath) return []
+    return displayedNoteLinks(stableContent, { currentPath: activePath, vaultPath, allFiles: files, allAssets: assets })
+  }, [rightVisible, rightTab, activePath, stableContent, vaultPath, files, assets])
+  const linkPaths = useMemo(() => new Set(entries.filter(entry => entry.type === 'file').map(entry => entry.path)), [entries])
+  const navigateReadingLink = useCallback(async function(raw, wiki, systemBrowser) {
+    const roots = /^file:\/\/\/[a-z]:\//i.test(unwrapMarkdownTarget(raw)) ? await nativePathCandidates(vaultPath) : []
+    const target = resolveReadingLink(raw, wiki, activePath, vaultPath, linkPaths, roots)
+    if (target.url) return systemBrowser ? openExternalMarkdownHref(target.url) : openHermesBrowser(target.url)
+    try {
+      if (!target.path) throw new Error(t('linkUnavailableHint'))
+      if (!isVaultDocument(target.path)) {
+        if (!attachmentPreviewKind(target.path)) throw new Error(t('linkUnavailableHint'))
+        const path = await canonicalVaultFilePath(target.path, vaultPath)
+        return openVaultAttachment(path, vaultPath, false)
+      }
+      if (target.path !== activePath && !(await openNote(target.path))) return false
+      if (target.heading) {
+        const text = target.path === activePath ? rawContent : vaultContentCache.get(target.path)
+        const slug = value => value.trim().toLowerCase().replace(/\s+/g, '-')
+        const item = parseOutline(text || '').find(row => slug(row.title) === slug(target.heading))
+        if (!item) throw new Error(t('linkHeadingMissing'))
+        setHeadingTarget({ index: item.index, tick: Date.now() })
+      }
+      return true
+    } catch (error) {
+      notifyError(error, t('messageCouldNotOpenTheLink'))
+      return false
+    }
+  }, [activePath, rawContent, vaultPath, linkPaths, openNote, t])
 
   const navigateOutline = useCallback(function(item) {
     setHeadingTarget({ index: item.index, tick: Date.now() })
@@ -5648,7 +5839,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
 
   const treeActionsRef = useRef(null)
   treeActionsRef.current = {
-    onOpen: openNote, onOpenFile: openVaultAttachment,
+    onOpen: openNote, onOpenFile: path => openVaultAttachment(path, vaultPath),
     onCreateMap: setMapDirectory, onCreateNote: createNoteInDirectory, onCreateFolder: createFolderInDirectory,
     onRenameNote: renameNote, onMoveNote: moveNote, onDeleteNote: deleteNote,
     onRenameFolder: renameFolder, onMoveFolder: moveFolder, onMoveEntry: moveEntryToDirectory,
@@ -6137,7 +6328,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
                               allFiles: files,
                               allAssets: assets,
                               headingTarget: headingTarget,
-                              onNavigate: navigateWiki,
+                              onNavigate: navigateReadingLink,
                             }),
                           }) : null,
                         ],
@@ -6167,7 +6358,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
                         allFiles: files,
                         allAssets: assets,
                         headingTarget: headingTarget,
-                        onNavigate: navigateWiki,
+                        onNavigate: navigateReadingLink,
                         onEdit: function() { if (activePath && !loading) setEditMode(true) },
                       }, activePath),
                 }),
@@ -6193,7 +6384,8 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
         onTab: setRightTab,
         outline: outline,
         backlinks: backlinks,
-        outgoingLinks: outgoingLinks,
+        outgoingLinks: visibleLinks,
+        onLink: navigateReadingLink,
         tags: noteTags,
         vaultPath: vaultPath,
         onOutline: function(item) { navigateOutline(item); closeNarrowContext() },
@@ -6486,11 +6678,11 @@ function NoteProperties({ properties }) {
   ] })
 }
 
-function RightSidebar({ width, tab, onTab, onClose, onGraph, outline, backlinks, outgoingLinks, tags, vaultPath, onOutline, onOpen }) {
+function RightSidebar({ width, tab, onTab, onClose, onGraph, outline, backlinks, outgoingLinks, tags, vaultPath, onOutline, onOpen, onLink }) {
   const t = useVaultI18n()
   const tabs = [
     { id: 'outline', label: t('outline') },
-    { id: 'backlinks', label: t('linksCount', outgoingLinks.length + backlinks.length) },
+    { id: 'backlinks', label: tab === 'backlinks' ? t('linksCount', outgoingLinks.length + backlinks.length) : t('noteLinks') },
   ]
   let panel = null
   if (tab === 'outline') {
@@ -6523,16 +6715,15 @@ function RightSidebar({ width, tab, onTab, onClose, onGraph, outline, backlinks,
             jsx('div', { className: 'ov-side-title', children: t('outgoingCount', outgoingLinks.length) }),
             outgoingLinks.length ? outgoingLinks.map(function(link) {
               return jsxs('button', {
-                className: 'ov-side-backlink' + (link.exists ? '' : ' ov-side-link-missing'),
+                className: 'ov-side-backlink',
                 type: 'button',
-                disabled: !link.exists,
-                onClick: function() { if (link.path) onOpen(link.path) },
-                title: link.path ? relativeToRoot(vaultPath, link.path) : link.name + ' (' + t('missingNote') + ')',
+                onClick: function(event) { onLink(link.raw, link.wiki, event.ctrlKey || event.metaKey) },
+                title: t(link.kind) + ' · ' + link.raw,
                 children: [
-                  jsx(Codicon, { name: link.exists ? 'arrow-right' : 'warning', size: '0.82rem' }),
-                  jsx('span', { children: link.label || link.name }),
+                  jsx(Codicon, { name: link.kind === 'linkExternal' ? 'link-external' : link.kind === 'linkHtml' ? 'code' : 'file', size: '0.82rem' }),
+                  jsx('span', { children: link.label + ' · ' + t(link.kind) }),
                 ],
-              }, link.path || link.name)
+              }, link.key)
             }) : jsx('div', { className: 'ov-side-empty', children: t('noOutgoing') }),
           ],
         }),
@@ -7624,28 +7815,11 @@ function MarkdownView({ content, currentPath, vaultPath, allFiles, allAssets, he
       })
       return
     }
-    const target = event.target && event.target.closest ? event.target.closest('[data-wikilink]') : null
-    if (target) {
-      event.preventDefault()
-      onNavigate(target.getAttribute('data-wikilink'))
-      return
-    }
-    const markdownLink = event.target && event.target.closest ? event.target.closest('a[data-markdown-href]') : null
-    if (!markdownLink) return
+    const link = event.target.closest?.('a[data-wikilink], a[data-markdown-href]')
+    if (!link) return
     event.preventDefault()
-    const href = markdownLink.getAttribute('data-markdown-href') || ''
-    const noteTarget = cleanMarkdownTarget(href).split('#')[0]
-    if (/\.md$/i.test(noteTarget)) {
-      onNavigate(noteTarget)
-      return
-    }
-    const externalTarget = normalizeExternalMarkdownHref(href)
-    if (/^https?:/i.test(externalTarget)) {
-      if (event.ctrlKey || event.metaKey) openExternalMarkdownHref(externalTarget)
-      else openHermesBrowser(externalTarget)
-      return
-    }
-    openExternalMarkdownHref(externalTarget)
+    const wiki = link.hasAttribute('data-wikilink')
+    onNavigate(link.getAttribute(wiki ? 'data-wikilink' : 'data-markdown-href'), wiki, event.ctrlKey || event.metaKey)
   }, [onNavigate, t])
 
   useEffect(function() {

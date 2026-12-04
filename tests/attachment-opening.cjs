@@ -31,7 +31,7 @@ sandbox.api.context({ os: { openExternal() { externalCalls++; return true }, rev
   assert.equal(previews.length, 3)
   await sandbox.api.openVaultAttachment('/vault/image.png')
   assert.equal(previews[0].id, previews[3].id, 'repeated preview uses the same workspace identity')
-  assert.equal(sandbox.api.attachmentPreviewKind('/vault/example.html'), 'text', 'HTML is displayed as inert source')
+  assert.equal(sandbox.api.attachmentPreviewKind('/vault/example.html'), 'html', 'HTML uses the isolated page preview')
   assert.equal(sandbox.api.attachmentPreviewKind('/vault/unknown.bin'), '')
   delete sandbox.host.openWorkspace
   assert.equal(await sandbox.api.openVaultFile('/vault/image.png'), true)
