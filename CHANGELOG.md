@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 - 2026-12-04
+
+- Restore vault validation, scanning and reading on session-scoped gateways. Distinguish a missing Obsidian marker from connection, execution and response failures.
+- Create a JSON Canvas mind map with a central topic and optional branches from the explorer, folder menu or empty workspace. Open the new file without replacing an existing file.
+
 ## 0.5.2 - 2026-11-15
 
 - Put the explorer toggle on the left and the context-panel toggle on the right.

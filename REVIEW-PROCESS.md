@@ -17,6 +17,8 @@ Previous suites established file integrity and UI behavior, not complete catalog
 
 ## Official references
 
+Vault validation and scan review (2026-12-04): Hermes upstream `d7de0f8f4254c5f42598b1a7d96378379e64c11b`. Reviewed the [Desktop SDK](https://github.com/NousResearch/hermes-agent/blob/d7de0f8f4254c5f42598b1a7d96378379e64c11b/website/docs/developer-guide/desktop-plugin-sdk.md#two-shells), the legacy and canonical `shell.exec` contracts in `tui_gateway/contracts/tools_commands.py`, the catalog admission rules and the entry schema. The existing gateway transport now includes the focused runtime session on the canonical wire. Older SDKs retain the legacy call. There are no additional SDK imports, network destinations or composer changes.
+
 Current local development review (2026-10-07): SDK documentation, catalog policy/schema and Desktop validator were reviewed at Hermes upstream commit `90a7cccb1a243af60c5dfdf44868803d9da8ebec`. The workspace and composer changes use only the documented public `host.state`, `host.openWorkspace`, `host.paneVisibility` and `host.composer.insertText` surfaces. This records source review only; validator and live-Hermes results remain separate evidence.
 
 Reviewed on 2026-09-28 against Hermes commit `6d42313deee63b13dbf2f262d9a31cf603d3f1bc`:

@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 
 const ID = 'vault-view'
 const NAME = 'Vault View'
-const VERSION = '0.5.2'
+const VERSION = '0.5.3'
 const VAULT_PATH_DEFAULT = ''
 const VAULT_ENV_KEY = 'WIKI_PATH'
 const STORAGE_VAULT_PATH = ID + ':vault-path'
@@ -37,6 +37,18 @@ const workspaceActiveTab = new Map()
 
 const LOCALES = {
   en: {
+    newMindMap: 'New mind map',
+    mapTopic: 'Central topic',
+    mapBranches: 'Branches (one per line)',
+    createMap: 'Create map',
+    mapInvalidName: 'Enter a topic that can be used as a file name.',
+    mapExists: 'A file or folder with this name already exists.',
+    mapCreateFailed: 'Could not create the map. Check the destination folder and gateway connection.',
+    vaultSessionRequired: 'Select an active conversation on the connected gateway, then retry.',
+    vaultGatewayError: 'Vault View could not reach the filesystem gateway. Check the active Hermes connection.',
+    vaultCommandError: 'The filesystem gateway could not execute the vault check.',
+    vaultReplyError: 'The filesystem gateway returned an unreadable response.',
+    vaultUnavailable: 'Vault access unavailable',
     contextLabel: 'Vault View context', messageVaultLabel: 'Vault: ', imagePlaceholderPath: 'path/image.png', imagePlaceholderAlt: 'description', linkText: 'link text', columnOne: 'Column 1', columnTwo: 'Column 2', valueOne: 'Value 1', valueTwo: 'Value 2', tableSource: '| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |', tableMarkup: '<table><thead><tr><th>Column 1</th><th>Column 2</th></tr></thead><tbody><tr><td>Value 1</td><td>Value 2</td></tr></tbody></table>',
     incomingLabel: "Incoming links: ",
     outgoingLabel: "Outgoing links: ",
@@ -233,6 +245,18 @@ const LOCALES = {
     description: 'Viewer and editor for Obsidian-compatible vaults. Standalone Hermes Desktop plugin.', attachActive: 'Attach the active Vault View note content'
   },
   fr: {
+    newMindMap: 'Nouvelle carte mentale',
+    mapTopic: 'Sujet central',
+    mapBranches: 'Branches (une par ligne)',
+    createMap: 'Créer la carte',
+    mapInvalidName: 'Saisissez un sujet utilisable comme nom de fichier.',
+    mapExists: 'Un fichier ou un dossier de ce nom existe déjà.',
+    mapCreateFailed: 'Impossible de créer la carte. Vérifiez le dossier de destination et la connexion à la passerelle.',
+    vaultSessionRequired: 'Sélectionnez une conversation active sur la passerelle connectée, puis réessayez.',
+    vaultGatewayError: 'Vault View ne peut pas joindre la passerelle de fichiers. Vérifiez la connexion Hermes active.',
+    vaultCommandError: 'La passerelle de fichiers n’a pas pu exécuter la vérification du vault.',
+    vaultReplyError: 'La réponse de la passerelle de fichiers est illisible.',
+    vaultUnavailable: 'Accès au vault indisponible',
     contextLabel: 'Contexte Vault View', messageVaultLabel: 'Vault : ', imagePlaceholderPath: 'chemin/image.png', imagePlaceholderAlt: 'description', linkText: 'texte du lien', columnOne: 'Colonne 1', columnTwo: 'Colonne 2', valueOne: 'Valeur 1', valueTwo: 'Valeur 2', tableSource: '| Colonne 1 | Colonne 2 |\n| --- | --- |\n| Valeur 1 | Valeur 2 |', tableMarkup: '<table><thead><tr><th>Colonne 1</th><th>Colonne 2</th></tr></thead><tbody><tr><td>Valeur 1</td><td>Valeur 2</td></tr></tbody></table>',
     incomingLabel: "Liens entrants : ",
     outgoingLabel: "Liens sortants : ",
@@ -970,8 +994,28 @@ function readThemeColor(el, name, fallbackName) {
   return (style.getPropertyValue(name) || style.getPropertyValue(fallbackName) || style.color || '').trim()
 }
 
+function requestVaultShell(command) {
+  const gateway = host.getGateway && host.getGateway()
+  const params = { command: command }
+  if (gateway && gateway.sessionWire === null) throw new Error(t('vaultGatewayError'))
+  if (gateway && gateway.sessionWire === 'canonical') {
+    const state = host.state
+    const session = readHostAtom(state.focusedSessionId)
+    const owner = readHostAtom(state.focusedSessionOwner)
+    const connection = readHostAtom(state.connectionId)
+    if (!session || (owner && (owner.profile !== readHostAtom(state.profile) ||
+        (connection && owner.connectionId !== connection)))) {
+      throw Object.assign(new Error(t('vaultSessionRequired')), { code: 'VAULT_SESSION' })
+    }
+    params.session_id = session
+  }
+  return host.request('shell.exec', params)
+}
+
 async function shellExec(command) {
-  const response = await host.request('shell.exec', { command: command })
+  let response
+  try { response = await requestVaultShell(command) }
+  catch (error) { throw vaultRpcFailure(error) }
   const payload = response && response.result ? response.result : response
   if (response && response.error) throw new Error(t('messageTheShellRequestFailed'))
   if (payload && payload.error) throw new Error(t('messageTheShellCommandFailed'))
@@ -987,34 +1031,51 @@ function validDetectedPath(value) {
   return path
 }
 
+// Vault checks use the shell RPC result contract. An absent stdout is a
+// protocol failure, never evidence that a marker or a directory is missing.
+function vaultRpcFailure(error) {
+  if (error && error.code === 'VAULT_SESSION') return error
+  const code = error && Number.isSafeInteger(error.code) ? error.code : null
+  const reason = error && String(error.message || '')
+  const known = ['invalid_params', 'permission_denied', 'dangerous_command', 'unsupported_terminal_backend', 'cwd_unavailable']
+  const detail = known.includes(reason) ? ' ' + reason : ''
+  const category = detail ? '_' + reason.toUpperCase() : ''
+  const key = code !== null ? 'vaultCommandError' : 'vaultGatewayError'
+  return Object.assign(new Error(t(key) + (code !== null ? ' (RPC ' + code + detail + ')' : '')), { code: code !== null ? 'VAULT_RPC_' + Math.abs(code) + category : 'VAULT_GATEWAY' })
+}
+
+async function vaultCommandOutput(command) {
+  let reply
+  try { reply = await requestVaultShell(command) }
+  catch (error) { throw vaultRpcFailure(error) }
+  const result = reply && (reply.result || reply)
+  if (reply && (reply.error || result.error)) throw vaultRpcFailure(reply.error || result.error)
+  if (!result || !Number.isInteger(result.code) || typeof result.stdout !== 'string') throw new Error(t('vaultReplyError'))
+  if (result.code !== 0) throw new Error(t('vaultCommandError') + ' (' + result.code + ')')
+  return result.stdout
+}
+
 async function validateVaultRoot(path) {
   const root = validDetectedPath(path)
   if (!root) return false
-  try {
-    const result = await shellExec('if [ -d ' + shellQuote(joinPath(root, '.obsidian')) + " ]; then printf 'valid'; fi")
-    return getStdout(result).trim() === 'valid'
-  } catch {
-    return false
-  }
+  const output = (await vaultCommandOutput('if [ -d ' + shellQuote(joinPath(root, '.obsidian')) + " ]; then printf 'valid'; else printf 'missing'; fi")).trim()
+  if (output === 'valid') return true
+  if (output === 'missing') return false
+  throw new Error(t('vaultReplyError'))
 }
 
 async function detectConfiguredVaultPath() {
-  try {
-    // Read one explicitly allowed variable from the gateway process. Never read
-    // or return the rest of .env, and never log the resolved private path.
-    // WIKI_PATH may target a wiki subdirectory, so walk upward to the nearest
-    // Obsidian root instead of requiring it to be the root itself.
-    const result = await shellExec("candidate=${WIKI_PATH%/}; steps=0; while [ -n \"$candidate\" ] && [ \"$steps\" -le 12 ]; do if [ -d \"$candidate/.obsidian\" ]; then printf '%s' \"$candidate\"; break; fi; [ \"$candidate\" = / ] && break; parent=${candidate%/*}; [ -n \"$parent\" ] || parent=/; [ \"$parent\" = \"$candidate\" ] && break; candidate=$parent; steps=$((steps + 1)); done")
-    const root = validDetectedPath(getStdout(result))
-    return root && await validateVaultRoot(root) ? root : ''
-  } catch {
-    return ''
-  }
+  // Read one explicitly allowed variable from the gateway process. Never read
+  // or return the rest of .env, and never log the resolved private path.
+  // WIKI_PATH may target a wiki subdirectory, so walk upward to the nearest
+  // Obsidian root instead of requiring it to be the root itself.
+  const output = await vaultCommandOutput("candidate=${WIKI_PATH%/}; steps=0; while [ -n \"$candidate\" ] && [ \"$steps\" -le 12 ]; do if [ -d \"$candidate/.obsidian\" ]; then printf '%s' \"$candidate\"; break; fi; [ \"$candidate\" = / ] && break; parent=${candidate%/*}; [ -n \"$parent\" ] || parent=/; [ \"$parent\" = \"$candidate\" ] && break; candidate=$parent; steps=$((steps + 1)); done")
+  const root = validDetectedPath(output)
+  return root && await validateVaultRoot(root) ? root : ''
 }
 
 async function readManifestRange(path, start, end) {
-  const result = await shellExec("sed -n '" + start + ',' + end + "p' " + shellQuote(path))
-  const output = getStdout(result)
+  const output = await vaultCommandOutput("sed -n '" + start + ',' + end + "p' " + shellQuote(path))
   if (output.length >= 3990 && start < end) {
     const middle = Math.floor((start + end) / 2)
     const halves = await Promise.all([
@@ -1023,15 +1084,18 @@ async function readManifestRange(path, start, end) {
     ])
     return halves[0].concat(halves[1])
   }
-  return output.split(/\r?\n/).map(normalizePath).filter(Boolean)
+  const lines = output.split(/\r?\n/).map(normalizePath).filter(Boolean)
+  if (lines.length !== end - start + 1 || output.length >= 4000) throw new Error(t('messageIncompleteInventory'))
+  return lines
 }
 
 async function collectCommandLines(command) {
-  const manifestPath = getStdout(await shellExec('mktemp /tmp/vault-view-manifest-XXXXXX')).trim()
+  const manifestPath = (await vaultCommandOutput('mktemp /tmp/vault-view-manifest-XXXXXX')).trim()
   if (!/^\/tmp\/vault-view-manifest-[a-zA-Z0-9]+$/.test(manifestPath)) throw new Error(t('messageInvalidTemporaryFile'))
   try {
-    await shellExec('umask 077 && ' + command + ' > ' + shellQuote(manifestPath))
-    const count = Number(getStdout(await shellExec('wc -l < ' + shellQuote(manifestPath))).trim())
+    await vaultCommandOutput('umask 077 && ' + command + ' > ' + shellQuote(manifestPath))
+    const countText = (await vaultCommandOutput('wc -l < ' + shellQuote(manifestPath))).trim()
+    const count = /^\d+$/.test(countText) ? Number(countText) : NaN
     if (!Number.isSafeInteger(count) || count < 0) throw new Error(t('messageIncompleteInventory'))
     const chunks = []
     let next = 1
@@ -1046,45 +1110,6 @@ async function collectCommandLines(command) {
     if (failure) throw failure.reason
     return chunks.flat()
   } finally { try { await shellExec('rm -f ' + shellQuote(manifestPath)) } catch {} }
-}
-
-async function scanVaultFiles(path) {
-  const root = normalizePath(path || VAULT_PATH_DEFAULT)
-  const quotedRoot = shellQuote(root)
-  const findCommand = "find -P " + quotedRoot + " \\( -type d \\( -name '.obsidian' -o -name 'node_modules' -o -name '.trash' \\) -prune \\) -o -type f -name '*.md' -print"
-  try {
-    const files = (await collectCommandLines(findCommand)).filter(function(line) {
-      return line.endsWith('.md') && !isIgnoredPath(line)
-    })
-    vaultFilesCache = uniqueSorted(files)
-    return vaultFilesCache
-  } catch (primaryError) {
-    try {
-      const script = [
-        'import os, sys',
-        'root = sys.argv[1]',
-        'out = []',
-        'seen = set()',
-        'for base, dirs, files in os.walk(root, followlinks=False):',
-        '    real = os.path.realpath(base)',
-        '    if real in seen: dirs[:] = []; continue',
-        '    seen.add(real)',
-        "    dirs[:] = [d for d in dirs if d not in ('.obsidian', 'node_modules', '.trash') and not os.path.islink(os.path.join(base, d))]",
-        '    for name in files:',
-        "        if name.lower().endswith('.md') and not os.path.islink(os.path.join(base, name)): out.append(os.path.join(base, name))",
-        "print('\\n'.join(sorted(p.replace(os.sep, '/') for p in out)))",
-      ].join('\n')
-      const files = (await collectCommandLines('python3 -c ' + shellQuote(script) + ' ' + quotedRoot)).filter(function(line) {
-        return line.endsWith('.md') && !isIgnoredPath(line)
-      })
-      vaultFilesCache = uniqueSorted(files)
-      return vaultFilesCache
-    } catch (fallbackError) {
-      notifyError(fallbackError, t('messageVaultViewCouldNotScanTheVault'))
-      reportPluginError('vault scan failed', fallbackError || primaryError)
-      return []
-    }
-  }
 }
 
 async function scanVaultEntries(path) {
@@ -1105,32 +1130,9 @@ async function scanVaultEntries(path) {
     ])
     vaultEntriesCache = parsePaths(results[0], 'dir').concat(parsePaths(results[1], 'file'))
     return vaultEntriesCache
-  } catch (primaryError) {
-    try {
-      const script = [
-        'import os, sys',
-        'root = sys.argv[1]',
-        'out = []',
-        'seen = set()',
-        'for base, dirs, files in os.walk(root, followlinks=False):',
-        '    real = os.path.realpath(base)',
-        '    if real in seen: dirs[:] = []; continue',
-        '    seen.add(real)',
-        "    dirs[:] = [d for d in dirs if d not in ('.obsidian', 'node_modules', '.trash') and not os.path.islink(os.path.join(base, d))]",
-        "    out.extend('d\\t' + os.path.join(base, name).replace(os.sep, '/') for name in dirs)",
-        "    out.extend('f\\t' + os.path.join(base, name).replace(os.sep, '/') for name in files if not os.path.islink(os.path.join(base, name)))",
-        "print('\\n'.join(sorted(out)))",
-      ].join('\n')
-      const manifest = await collectCommandLines('python3 -c ' + shellQuote(script) + ' ' + quotedRoot)
-      vaultEntriesCache = manifest.map(function(line) {
-        const match = line.match(/^([df])\t(.+)$/)
-        return match ? { type: match[1] === 'd' ? 'dir' : 'file', path: normalizePath(match[2]) } : null
-      }).filter(function(entry) { return entry && !isIgnoredPath(entry.path) })
-      return vaultEntriesCache
-    } catch (fallbackError) {
-      reportPluginError('vault tree scan failed', fallbackError || primaryError)
-      return []
-    }
+  } catch (error) {
+    reportPluginError('vault tree scan failed', error)
+    throw error
   }
 }
 
@@ -2973,6 +2975,41 @@ function isVaultDocument(path) {
   return kind === 'note' || kind === 'canvas'
 }
 
+async function createMindMap(root, directory, topic, branches) {
+  const title = topic.trim().replace(/\.canvas$/i, '').trim()
+  const filename = title + '.canvas'
+  if (!title || title.startsWith('.') || /[<>:"/\\|?*\x00-\x1f\x7f]/.test(title) ||
+      new TextEncoder().encode(filename).length > 255) throw new Error(t('mapInvalidName'))
+  const dest = normalizePath(directory).replace(/\/+$/, '')
+  if (!root || !dest.startsWith('/') || !pathContains(root, dest) || normalizeAbsolutePath(dest) !== dest ||
+      dest.split('/').some(part => ['.obsidian', '.trash', 'node_modules'].includes(part))) throw new Error(t('messageThePathMustStayInsideTheVault'))
+  const labels = branches.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  const nodes = [{ id: 'topic', type: 'text', text: title, x: 0, y: 0, width: 240, height: 90, color: '4' }]
+  const edges = []
+  labels.forEach(function(label, index) {
+    const id = 'branch-' + (index + 1)
+    nodes.push({ id: id, type: 'text', text: label, x: 340, y: (2 * index - labels.length + 1) * 65, width: 240, height: 90 })
+    edges.push({ id: 'edge-' + (index + 1), fromNode: 'topic', fromSide: 'right', toNode: id, toSide: 'left' })
+  })
+  // Resolve both directories in the same shell. Publish a complete file with
+  // one exclusive link in the pinned working directory, including on retries.
+  const source = JSON.stringify({ nodes: nodes, edges: edges }, null, 2) + '\n'
+  const command = [
+    'set -e', 'umask 077', 'cd -P ' + shellQuote(root), 'test -d .obsidian', 'base=$(pwd -P)',
+    'cd -P ' + shellQuote(dest), 'case "$(pwd -P)/" in "$base/"*) ;; *) exit 1 ;; esac',
+    'name=' + shellQuote(filename),
+    'if [ -e "./$name" ] || [ -L "./$name" ]; then printf exists; exit 0; fi',
+    'tmp=$(mktemp -d ./.vault-view-create-XXXXXX)',
+    'trap \'rm -f "$tmp/$name"; rmdir "$tmp"\' EXIT',
+    'printf %s ' + shellQuote(source) + ' > "$tmp/$name"',
+    'if ln "$tmp/$name" .; then printf created; elif [ -e "./$name" ] || [ -L "./$name" ]; then printf exists; else exit 1; fi',
+  ].join('\n')
+  const result = (await vaultCommandOutput(command)).trim()
+  if (result === 'exists') throw new Error(t('mapExists'))
+  if (result !== 'created') throw new Error(t('mapCreateFailed'))
+  return joinPath(dest, filename)
+}
+
 function parseJsonCanvas(source) {
   try {
     const value = JSON.parse(String(source || ''))
@@ -4116,7 +4153,9 @@ function styles() {
       '.ov-toolbar{display:flex;align-items:center;align-content:center;gap:calc(6px*var(--dt-spacing-mul,1));min-height:42px;padding:calc(6px*var(--dt-spacing-mul,1)) calc(10px*var(--dt-spacing-mul,1));border-bottom:1px solid var(--ui-stroke-secondary);box-sizing:border-box;background:var(--ui-editor-surface-background,var(--ui-bg-editor));}',
       '.ov-toolbar-group{display:flex;align-items:center;gap:5px;flex:0 0 auto;white-space:nowrap;padding-left:8px;border-left:1px solid var(--ui-stroke-secondary);}',
       '.ov-toolbar-group:first-child{padding-left:0;border-left:0;}',
-      '.ov-sidebar-head{display:flex;align-items:center;gap:5px;min-height:42px;padding:5px 8px;border-bottom:1px solid var(--ui-stroke-secondary);box-sizing:border-box;}',
+      '.ov-map-dialog{margin:auto;padding:20px;width:min(410px,90vw);max-height:85vh;box-sizing:border-box;background:var(--ui-bg-sidebar);color:var(--ui-text-primary);border:1px solid var(--ui-stroke-secondary);border-radius:var(--radius-lg,8px)}',
+      '.ov-map-dialog form,.ov-map-dialog label{display:grid;gap:6px;min-width:0}.ov-map-dialog form{gap:12px}.ov-map-dialog h3{margin:0}.ov-map-dialog textarea{resize:vertical;height:auto}.ov-map-dialog .ov-input{width:100%;box-sizing:border-box}',
+      '.ov-sidebar-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-height:42px;padding:5px 8px;border-bottom:1px solid var(--ui-stroke-secondary);box-sizing:border-box;}',
       '.ov-sidebar-close{display:none;}',
       '.ov-sidebar-title{font-size:11px;font-weight:600;text-transform:uppercase;color:var(--ui-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '.ov-title{font-weight:600;min-width:0;overflow-wrap:anywhere;}',
@@ -4459,6 +4498,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
   const [externalUpdates, setExternalUpdates] = useState(0)
   const [vaultInitializing, setVaultInitializing] = useState(vaultEntriesCache.length === 0)
   const [vaultReady, setVaultReady] = useState(false)
+  const [vaultAccessError, setVaultAccessError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [saveConflict, setSaveConflict] = useState(null)
@@ -4491,6 +4531,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
   const [treeFoldAction, setTreeFoldAction] = useState({ mode: '', tick: 0 })
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerInitialQuery, setPickerInitialQuery] = useState('')
+  const [mapDirectory, setMapDirectory] = useState('')
   const [emptyCreateOpen, setEmptyCreateOpen] = useState(false)
   const [emptyCreateName, setEmptyCreateName] = useState('')
   const [emptyCreateBusy, setEmptyCreateBusy] = useState(false)
@@ -4718,7 +4759,9 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
     }
     setLoading(true)
     try {
+      if (!(await validateVaultRoot(root))) throw new Error(t('invalidVault'))
       const scanResults = await Promise.all([scanVaultEntries(root), readVaultMetadata(root)])
+      setVaultAccessError(false)
       const scannedEntries = scanResults[0]
       const scanned = uniqueSorted(scannedEntries.filter(function(entry) {
         return entry.type === 'file' && isVaultDocument(entry.path)
@@ -4761,8 +4804,10 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
       }
       // The selected note is visible before graph/backlink indexing starts.
       loadAllNoteContents(scanned.filter(function(file) { return fileKind(file) === 'note' })).catch(function(error) { reportPluginError('indexing failed', error) })
+      setVaultReady(true)
       return scannedEntries
     } catch (error) {
+      if (!options.checkingOtherRoot) setVaultAccessError(true)
       setLoading(false)
       throw error
     }
@@ -4812,28 +4857,33 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
   }, [])
 
   const applyVaultPath = useCallback(async function() {
-    const next = normalizePath(draftVaultPath || '')
-    if (!next) {
-      notifyError(new Error(t('invalidVault')), NAME)
-      return
-    }
-    if (!(await validateVaultRoot(next))) {
-      notifyError(new Error(t('invalidVault')), NAME)
-      return
-    }
-    if (dirty && !(await save())) return
-    storageSet(STORAGE_VAULT_PATH, next)
-    storageSet(STORAGE_VAULT_SOURCE, 'manual')
-    setVaultPath(next)
-    setVaultSource('manual')
+    const next = validDetectedPath(draftVaultPath)
+    if (!next) { notifyError(new Error(t('invalidVault')), NAME); return }
     setVaultInitializing(true)
     try {
-      await refreshVault(next, activePath)
+      const checkingOtherRoot = next !== validDetectedPath(vaultPath)
+      if (dirty && checkingOtherRoot) {
+        if (!(await validateVaultRoot(next))) throw new Error(t('invalidVault'))
+        if (!(await save())) return
+      }
+      const tab = vaultTabs.get(tabId)
+      await refreshVault(next, activePath || (tab && tab.path), {
+        checkingOtherRoot: checkingOtherRoot,
+        snapshot: !checkingOtherRoot && tab && (dirty || !activePath) ? tab.snapshot : null,
+        preserveEmpty: preserveEmpty && !activePath,
+      })
+      storageSet(STORAGE_VAULT_PATH, next)
+      storageSet(STORAGE_VAULT_SOURCE, 'manual')
+      setVaultPath(next)
+      setDraftVaultPath(next)
+      setVaultSource('manual')
       setSettingsOpen(false)
+    } catch (error) {
+      notifyError(error, NAME)
     } finally {
       setVaultInitializing(false)
     }
-  }, [draftVaultPath, refreshVault, activePath, dirty, save, t])
+  }, [draftVaultPath, vaultPath, refreshVault, activePath, preserveEmpty, dirty, save, tabId, t])
 
   const changeRestoreTabs = useCallback(function(next) {
     setRestoreTabs(Boolean(next))
@@ -5292,22 +5342,20 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
           return
         }
 
-        const retryDelays = [0, 350, 900, 1800]
-        for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
-          if (retryDelays[attempt]) await new Promise(function(resolve) { setTimeout(resolve, retryDelays[attempt]) })
-          if (cancelled) return
-          const scannedEntries = await refreshVault(path, rememberedNote, {
-            snapshot: restoredTabSnapshot,
-            preserveEmpty: preserveEmpty && !rememberedNote,
-          })
-          if (cancelled || scannedEntries.length) break
-        }
+        await refreshVault(path, rememberedNote, {
+          snapshot: restoredTabSnapshot,
+          preserveEmpty: preserveEmpty && !rememberedNote,
+        })
       } catch (error) {
-        if (!cancelled) notifyError(error, t('messageCouldNotInitializeTheVault'))
+        if (!cancelled) {
+          setVaultAccessError(true)
+          setSettingsOpen(true)
+          notifyError(error, t('messageCouldNotInitializeTheVault'))
+        }
       } finally {
         if (!cancelled) {
           setVaultInitializing(false)
-          setVaultReady(true)
+          setLoading(false)
         }
       }
     }
@@ -5601,7 +5649,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
   const treeActionsRef = useRef(null)
   treeActionsRef.current = {
     onOpen: openNote, onOpenFile: openVaultAttachment,
-    onCreateNote: createNoteInDirectory, onCreateFolder: createFolderInDirectory,
+    onCreateMap: setMapDirectory, onCreateNote: createNoteInDirectory, onCreateFolder: createFolderInDirectory,
     onRenameNote: renameNote, onMoveNote: moveNote, onDeleteNote: deleteNote,
     onRenameFolder: renameFolder, onMoveFolder: moveFolder, onMoveEntry: moveEntryToDirectory,
     onDeleteFolder: deleteFolder, onCopyNoteLink: copyNoteLink, onCopyNoteMention: copyNoteMention,
@@ -5643,6 +5691,12 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
                 children: jsx(Codicon, { name: 'new-file', size: '0.9rem' }),
               }),
               jsx('button', {
+                className: 'ov-button ov-icon-button', type: 'button', disabled: !vaultReady,
+                title: t('newMindMap'), 'aria-label': t('newMindMap'),
+                onClick: function() { setMapDirectory(activePath ? dirname(activePath) : vaultPath) },
+                children: jsx(Codicon, { name: 'type-hierarchy', size: '0.9rem' }),
+              }),
+              jsx('button', {
                 className: 'ov-button ov-icon-button',
                 type: 'button',
                 onClick: createFolder,
@@ -5665,7 +5719,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
               jsx('button', {
                 className: 'ov-button ov-icon-button',
                 type: 'button',
-                onClick: function() { refreshVault(vaultPath, activePath) },
+                onClick: function() { refreshVault(vaultPath, activePath).catch(function(error) { notifyError(error, NAME) }) },
                 title: t('refreshVault'),
                 'aria-label': t('refreshVault'),
                 children: jsx(Codicon, { name: 'refresh', size: '0.9rem' }),
@@ -5704,6 +5758,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
           }),
           jsx(MemoFileTree, {
             ...treeActions,
+            accessError: vaultAccessError,
             entries: entries,
             loading: loading || vaultInitializing,
             vaultPath: vaultPath,
@@ -6016,6 +6071,7 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
                         jsx(Codicon, { name: 'new-file', size: '0.95rem', 'aria-hidden': true }),
                         jsx('span', { children: t('createNote') }),
                       ] }),
+                      jsx('button', { type: 'button', className: 'ov-button', disabled: !vaultReady, onClick: function() { setMapDirectory(vaultPath) }, children: t('newMindMap') }),
                       jsx('button', { type: 'button', className: 'ov-button', onClick: function() { setPickerInitialQuery(''); setPickerOpen(true) }, children: t('openNoteAction') }),
                     ] }),
                     emptyCreateOpen ? jsxs('form', { className: 'ov-empty-create-form', onSubmit: submitEmptyCreate, children: [
@@ -6171,6 +6227,18 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
           jsx('button', { type: 'button', role: 'menuitem', className: 'ov-context-item', onClick: async function() { if (await quoteSelectedPassage(selectionMenu.text)) setSelectionMenu(null) }, children: [jsx('span', { className: 'ov-context-icon', children: jsx(Codicon, { name: 'quote', size: '0.85rem' }) }), t('quoteSelection')] }, 'quote'),
         ],
       }) : null,
+      mapDirectory ? jsx(NewMindMapDialog, {
+        directory: mapDirectory, vaultPath: vaultPath, entries: entries,
+        onClose: function() { setMapDirectory('') },
+        onCreated: function(path) {
+          setMapDirectory('')
+          setEntries(current => current.some(entry => entry.path === path) ? current : current.concat({ type: 'file', path: path }))
+          setFiles(current => uniqueSorted(current.concat(path)))
+          setTreeRevealPath(dirname(path))
+          if (openVaultTab) openVaultTab(path)
+          else openNote(path)
+        },
+      }) : null,
       moveRequest ? jsx(MoveEntryDialog, {
         request: moveRequest, entries: entries, vaultPath: vaultPath,
         onClose: function() { setMoveRequest(null) },
@@ -6193,14 +6261,14 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
         sessionWorkspaces: useSessionWorkspaces,
         onSessionWorkspaces: changeSessionWorkspaces,
         onResetLayout: resetLayout,
-        ready: Boolean(vaultPath && vaultReady && !vaultInitializing),
+        ready: Boolean(vaultPath && vaultReady && !vaultInitializing), accessError: vaultAccessError,
         onClose: function() { setSettingsOpen(false) },
       }) : null,
     ],
   })
 }
 
-function SettingsDialog({ vaultPath, draftVaultPath, onDraftVaultPath, onApplyVaultPath, vaultSource, shareWithAgent, onShareWithAgent, restoreTabs, onRestoreTabs, sessionWorkspaces, onSessionWorkspaces, onResetLayout, ready, onClose }) {
+function SettingsDialog({ vaultPath, draftVaultPath, onDraftVaultPath, onApplyVaultPath, vaultSource, shareWithAgent, onShareWithAgent, restoreTabs, onRestoreTabs, sessionWorkspaces, onSessionWorkspaces, onResetLayout, ready, accessError, onClose }) {
   const t = useVaultI18n()
   const [privacy, setPrivacy] = useState({ guidance: agentGuidanceEnabled, images: remoteImagesEnabled })
   useEffect(function() {
@@ -6275,7 +6343,7 @@ function SettingsDialog({ vaultPath, draftVaultPath, onDraftVaultPath, onApplyVa
             jsx('dt', { children: t('vault') }), jsx('dd', { children: vaultName || t('notConfigured') }),
             jsx('dt', { children: 'Obsidian CLI' }), jsx('dd', { children: vaultName ? 'vault="' + vaultName + '"' : t('cliTarget') }),
             jsx('dt', { children: t('source') }), jsx('dd', { children: vaultSource === 'environment' ? t('sourceEnvironment') : (vaultSource === 'manual' ? t('sourceManual') : t('sourceNone')) }),
-            jsx('dt', { children: t('connection') }), jsx('dd', { children: ready ? t('ready') : (vaultPath ? t('initializing') : t('required')) }),
+            jsx('dt', { children: t('connection') }), jsx('dd', { children: accessError ? t('vaultUnavailable') : ready ? t('ready') : (vaultPath ? t('initializing') : t('required')) }),
           ] }),
           jsx('label', { className: 'ov-setting-check', children: [
             jsx('input', { type: 'checkbox', checked: shareWithAgent, onChange: onShareWithAgent }),
@@ -6602,7 +6670,7 @@ function GraphDialog({ graphData, activePath, onOpen, onClose, controls }) {
   })
 }
 
-function FileTree({ entries, loading, vaultPath, activePath, query, revealPath, foldAction, onOpen, onOpenFile, onCreateNote, onCreateFolder, onRenameNote, onMoveNote, onDeleteNote, onRenameFolder, onMoveFolder, onMoveEntry, onDeleteFolder, onCopyNoteLink, onCopyNoteMention, onOpenObsidian, onRevealFile }) {
+function FileTree({ entries, loading, accessError, onCreateMap, vaultPath, activePath, query, revealPath, foldAction, onOpen, onOpenFile, onCreateNote, onCreateFolder, onRenameNote, onMoveNote, onDeleteNote, onRenameFolder, onMoveFolder, onMoveEntry, onDeleteFolder, onCopyNoteLink, onCopyNoteMention, onOpenObsidian, onRevealFile }) {
   const t = useVaultI18n()
   const [openDirs, setOpenDirs] = useState(function() { return new Set(['']) })
   const [contextMenu, setContextMenu] = useState(null)
@@ -6816,7 +6884,7 @@ function FileTree({ entries, loading, vaultPath, activePath, query, revealPath, 
     onDragLeave: function(event) { if (!event.currentTarget.contains(event.relatedTarget)) setDropTarget(null) },
     onDrop: function(event) { if (!event.target.closest('.ov-tree-row')) dropEntry(event, vaultPath) },
     children: [
-      entries && entries.length ? renderNode(tree, 0) : jsx('div', { className: 'ov-muted', children: loading ? jsx(LoadingIndicator, { label: t('loadingVault') }) : t('emptyVault') }),
+      entries && entries.length ? renderNode(tree, 0) : jsx('div', { className: 'ov-muted', children: loading ? jsx(LoadingIndicator, { label: t('loadingVault') }) : t(accessError ? 'vaultUnavailable' : 'emptyVault') }),
       contextMenu ? jsx(TreeContextMenu, {
         kind: contextMenu.kind,
         path: contextMenu.path,
@@ -6824,7 +6892,7 @@ function FileTree({ entries, loading, vaultPath, activePath, query, revealPath, 
         top: contextMenu.top,
         onClose: function() { setContextMenu(null) },
         onOpen: onOpen,
-        onCreateNote: onCreateNote,
+        onCreateMap: onCreateMap, onCreateNote: onCreateNote,
         onCreateFolder: onCreateFolder,
         onRenameNote: onRenameNote,
         onMoveNote: onMoveNote,
@@ -6841,7 +6909,7 @@ function FileTree({ entries, loading, vaultPath, activePath, query, revealPath, 
   })
 }
 
-function TreeContextMenu({ kind, path, left, top, onClose, onOpen, onCreateNote, onCreateFolder, onRenameNote, onMoveNote, onDeleteNote, onRenameFolder, onMoveFolder, onDeleteFolder, onCopyLink, onCopyMention, onOpenObsidian, onReveal }) {
+function TreeContextMenu({ kind, path, onCreateMap, left, top, onClose, onOpen, onCreateNote, onCreateFolder, onRenameNote, onMoveNote, onDeleteNote, onRenameFolder, onMoveFolder, onDeleteFolder, onCopyLink, onCopyMention, onOpenObsidian, onReveal }) {
   const t = useVaultI18n()
   const menuRef = useRef(null)
   useEffect(function() {
@@ -6863,6 +6931,7 @@ function TreeContextMenu({ kind, path, left, top, onClose, onOpen, onCreateNote,
   const targetDirectory = isFolder ? path : dirname(path)
   const actions = isFolder ? [
     { id: 'new-note', label: t('newNote'), icon: 'new-file', run: function() { onCreateNote(targetDirectory) } },
+    { id: 'new-map', label: t('newMindMap'), icon: 'type-hierarchy', run: function() { onCreateMap(targetDirectory) } },
     { id: 'new-folder', label: t('newFolder'), icon: 'new-folder', run: function() { onCreateFolder(targetDirectory) } },
     { id: 'separator-1', separator: true },
     { id: 'rename', label: t('rename'), icon: 'edit', run: function() { onRenameFolder(path) } },
@@ -6883,6 +6952,7 @@ function TreeContextMenu({ kind, path, left, top, onClose, onOpen, onCreateNote,
     { id: 'open', label: t('open'), icon: 'go-to-file', run: function() { onOpen(path) } },
     ...(openVaultTab && isVaultDocument(path) ? [{ id: 'open-tab', label: t('openTab'), icon: 'split-horizontal', run: function() { openVaultTab(path) } }] : []),
     { id: 'new-note', label: t('newNoteHere'), icon: 'new-file', run: function() { onCreateNote(targetDirectory) } },
+    { id: 'new-map', label: t('newMindMap'), icon: 'type-hierarchy', run: function() { onCreateMap(targetDirectory) } },
     { id: 'separator-1', separator: true },
     { id: 'rename', label: t('rename'), icon: 'edit', run: function() { onRenameNote(path) } },
     { id: 'move', label: t('moveTo'), icon: 'move', run: function() { onMoveNote(path) } },
@@ -6947,6 +7017,60 @@ function VaultFilter({ value, onChange }) {
       children: jsx(Codicon, { name: 'close', size: '0.85rem' }),
     }) : null,
   ] })
+}
+
+function NewMindMapDialog({ directory, vaultPath, entries, onClose, onCreated }) {
+  const t = useVaultI18n()
+  const dialogRef = useRef(null)
+  const submitting = useRef(false)
+  const mounted = useRef(false)
+  const [topic, setTopic] = useState('')
+  const [branches, setBranches] = useState('')
+  const [destination, setDestination] = useState(normalizePath(directory).replace(/\/+$/, ''))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const root = normalizePath(vaultPath).replace(/\/+$/, '')
+  const folders = uniqueSorted([root].concat(entries.filter(entry => entry.type === 'dir').map(entry => entry.path)))
+  useEffect(function() {
+    const dialog = dialogRef.current
+    mounted.current = true
+    dialog.showModal()
+    return function() { mounted.current = false; dialog.close() }
+  }, [])
+  async function submit(event) {
+    event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    const workspace = focusedWorkspaceIdentity()
+    let created
+    try { created = await createMindMap(root, destination, topic, branches) }
+    catch (failure) { setError(failure.message || t('mapCreateFailed')) }
+    finally { submitting.current = false; setBusy(false) }
+    if (!created || !mounted.current) return
+    if (workspace === focusedWorkspaceIdentity()) onCreated(created)
+    else onClose()
+  }
+  return jsx('dialog', {
+    ref: dialogRef, className: 'ov-map-dialog', 'aria-label': t('newMindMap'),
+    onCancel: function(event) { event.preventDefault(); if (!submitting.current) onClose() },
+    children: jsxs('form', { onSubmit: submit, children: [
+      jsx('h3', { children: t('newMindMap') }),
+      jsxs('label', { children: [t('mapTopic'), jsx('input', { className: 'ov-input', autoFocus: true, required: true,
+        value: topic, disabled: busy, onChange: event => setTopic(event.target.value) })] }),
+      jsxs('label', { children: [t('mapBranches'), jsx('textarea', { className: 'ov-input', rows: 4,
+        value: branches, disabled: busy, onChange: event => setBranches(event.target.value) })] }),
+      jsxs('label', { children: [t('destinationFolder'), jsx('select', { className: 'ov-input', value: destination,
+        disabled: busy, onChange: event => setDestination(event.target.value), children: folders.map(folder =>
+          jsx('option', { value: folder, children: folder === root ? t('vaultRootLabel') : relativeToRoot(root, folder) }, folder)) })] }),
+      error ? jsx('div', { role: 'alert', children: error }) : null,
+      jsxs('div', { className: 'ov-empty-actions', children: [
+        jsx('button', { type: 'submit', className: 'ov-button ov-primary-button', disabled: busy || !topic.trim(), children: t('createMap') }),
+        jsx('button', { type: 'button', className: 'ov-button', disabled: busy, onClick: onClose, children: t('cancel') }),
+      ] }),
+    ] }),
+  })
 }
 
 function MoveEntryDialog({ request, entries, vaultPath, onClose, onMove }) {

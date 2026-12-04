@@ -6,14 +6,19 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.2.**
+**Version v0.5.3.**
 [![Installer dans Hermes Desktop](https://img.shields.io/badge/Installer%20dans-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 ![Vault View affichant une note Markdown liée, l’explorateur, le plan et le graphe dans Hermes Desktop](screenshots/vault-view-light.png)
 
 Vault View intègre votre base de connaissances Markdown à la conversation. Retrouvez une note, demandez à Hermes de la créer ou de la mettre à jour, suivez ses liens et gardez plusieurs notes ouvertes dans un espace conçu pour un vault plutôt que dans un simple aperçu de fichier.
 
-## Nouveautés de la version 0.5.2
+## Nouveautés de la version 0.5.3
+
+- La validation et le scan utilisent la session active de la passerelle. Si la connexion échoue, le dernier inventaire et la note ouverte restent disponibles.
+- Choisissez **Nouvelle carte mentale** dans l’explorateur ou le menu d’un dossier. Saisissez le sujet central, les branches facultatives (une par ligne) et le dossier de destination. Vault View ouvre le fichier `.canvas` créé. Vous pouvez ensuite modifier ses cartes et ses connexions dans Obsidian.
+
+## Changements de la version 0.5.2
 
 - Placer le bouton de l’explorateur à gauche et celui du panneau contextuel à droite.
 - Restaurer Vault View à côté de la conversation sans l’ancrer à un panneau suspendu.
@@ -113,6 +118,8 @@ Hermes demande une confirmation avant l’installation. Si ce lien n’est pas p
 Utilisez le dossier indiqué par Hermes Desktop. L’application Desktop et son backend peuvent utiliser des emplacements différents, notamment avec WSL ou une machine virtuelle.
 
 ## Configuration
+
+Sur une passerelle Hermes qui exige une session, sélectionnez une conversation active de cette passerelle avant de valider le vault. Saisissez le chemin tel que la passerelle le voit. Vault View vérifie le dossier `.obsidian` et distingue les erreurs de connexion, d’exécution et de réponse. Un échec du scan préserve le dernier inventaire et la note ouverte.
 
 Vault View recherche automatiquement le vault déjà configuré dans Hermes par `WIKI_PATH`. Si aucun vault `.obsidian` valide n’est trouvé, sélectionnez sa racine dans les paramètres.
 

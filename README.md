@@ -6,14 +6,19 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.2.**
+**Version v0.5.3.**
 [![Install in Hermes Desktop](https://img.shields.io/badge/Install%20in-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 ![Vault View displaying a linked Markdown note, explorer, outline, and graph inside Hermes Desktop](screenshots/vault-view-light.png)
 
 Vault View brings your Markdown knowledge base into the conversation. Find a note, ask Hermes to create or update it, follow its links, and keep several notes open in a workspace designed for a vault—not a generic file preview.
 
-## What is new in 0.5.2
+## What is new in 0.5.3
+
+- Validate and scan the vault through the active gateway session. Connection failures retain the last inventory and open note.
+- Choose **New mind map** in the explorer or a folder menu. Enter the central topic, optional branches (one per line), and destination folder. Vault View opens the resulting Obsidian-compatible `.canvas` file. Open it in Obsidian to edit its cards and connections later.
+
+## Previous changes in 0.5.2
 
 - Put the explorer control on the left and the context-panel control on the right.
 - Restore Vault View beside the conversation when its tabs return, without anchoring to a suspended pane.
@@ -115,6 +120,8 @@ Hermes asks for confirmation before installing. If the link is not available in 
 Use the plugin directory shown by Hermes Desktop. The Desktop application and its backend may use different locations, especially with WSL or a virtual machine.
 
 ## Configuration
+
+On a session-scoped Hermes gateway, select an active conversation on the connected gateway before validating the vault. Enter the path as seen by that gateway. Vault View checks its `.obsidian` directory and reports connection, command and response errors separately. A failed inventory preserves the last listing and open note.
 
 Vault View automatically looks for the vault already configured through Hermes `WIKI_PATH`. If no valid `.obsidian` vault is found, select its root in the settings panel.
 

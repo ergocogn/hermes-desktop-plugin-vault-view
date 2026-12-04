@@ -1,3 +1,11 @@
+# Vault View 0.5.3 — release review
+
+Reviewed 2026-12-04 against Hermes upstream `aadbd976e18cb412bed8ae0b3e576882bb1882f0` (Desktop SDK shell/slot matrix, catalog policy and entry schema). Mind map creation uses the existing session-scoped gateway file transport and JSON Canvas 1.0. Publishing a complete new file requires a destination filesystem supporting hard links. No additional SDK import, external request, composer mutation or platform claim.
+
+- Automated checks cover package identity, English/French strings, browser behavior and Canvas rendering. The WSL test creates a synthetic map, checks its nodes and edges, refuses duplicate creation, and preserves existing bytes.
+- Live Windows Desktop with a WSL Unix gateway showed the explorer and creation action in classic and redesigned interfaces with Simple and Advanced modes. In the redesign a two-branch map opened in a separate tab, its three cards rendered, and the file contained the expected two edges. The command palette listed the Vault View entry in Simple mode.
+- In the redesigned Desktop UI, the chat card reopened the requested note in both Simple and Advanced modes. In each mode an unsaved edit survived hiding and reopening the pane. The source file digest matched before and after. With the pane at about 520 screen pixels, the toolbars wrapped and the preview moved below the editor. Long header titles clipped with the explorer open. Native macOS/Linux Desktop and cross-conversation draft handoff were not retested.
+
 # Vault View 0.5.2 — release review
 
 Review date: 2026-11-15. This section records the 0.5.2 candidate; the 0.5.1 review below is historical evidence only.

@@ -4,13 +4,11 @@ const path = require('node:path')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const fixture = fs.mkdtempSync(path.join(__dirname, '.synthetic-scan-'))
 const names = ['A.md', 'été note.md', 'image.png']
-const posix = value => '/mnt/' + value[0].toLowerCase() + value.slice(2).replace(/\\/g, '/')
 const quote = value => "'" + value.replace(/'/g, "'\"'\"'") + "'"
-const shell = command => execFileSync('wsl.exe', ['-d', process.env.VAULT_TEST_DISTRO || 'Ubuntu', '--', 'sh', '-c', command], { encoding: 'utf8', windowsHide: true })
+const shell = command => execFileSync('wsl.exe', ['-d', process.env.VAULT_TEST_DISTRO || 'Ubuntu', '--', 'sh', '-s'], { input: command + '\n', encoding: 'utf8', windowsHide: true })
 const temporary = []
-const sandbox = { console, TextEncoder, TextDecoder, Uint8Array, host: { request: async (_, { command }) => {
+const sandbox = { console, setTimeout, clearTimeout, TextEncoder, TextDecoder, Uint8Array, host: { request: async (_, { command }) => {
   const stdout = shell(command)
   if (command.startsWith('mktemp ')) {
     const allocated = stdout.trim(); temporary.push(allocated)
@@ -19,18 +17,38 @@ const sandbox = { console, TextEncoder, TextDecoder, Uint8Array, host: { request
   return { result: { code: 0, stdout: stdout.slice(-4000) } }
 } } }
 const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8').replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
-vm.runInNewContext(source + '\nglobalThis.scan = scanVaultEntries', sandbox)
+vm.runInNewContext(source + '\nglobalThis.scan = scanVaultEntries; globalThis.validate = validateVaultRoot; globalThis.createMap = createMindMap', sandbox)
 ;(async () => {
+  const fixture = shell('mktemp -d /tmp/vault-view-scan-XXXXXX').trim()
+  assert.match(fixture, /^\/tmp\/vault-view-scan-[a-zA-Z0-9]+$/)
+  const marker = quote(fixture + '/.obsidian')
+  const files = names.map(name => quote(fixture + '/' + name)).join(' ')
+  const topic = "L'idée partagée"
+  const map = fixture + '/' + topic + '.canvas'
   try {
-    names.forEach(name => fs.writeFileSync(path.join(fixture, name), 'synthetic'))
-    const entries = await sandbox.scan(posix(fixture))
+    assert.equal(await sandbox.validate(fixture), false)
+    shell('mkdir ' + marker + ' && touch ' + files)
+    assert.equal(await sandbox.validate(fixture), true)
+    const entries = await sandbox.scan(fixture)
     assert.deepEqual(Array.from(entries, entry => path.posix.basename(entry.path)).sort(), [...names].sort())
     assert.equal(temporary.length, 2)
     assert.equal(new Set(temporary).size, 2)
     temporary.forEach(file => shell('test ! -e ' + quote(file)))
+    assert.equal(await sandbox.createMap(fixture, fixture, topic, 'Départ\n\nSuite'), map)
+    const contents = shell('cat ' + quote(map))
+    const canvas = JSON.parse(contents)
+    assert.deepEqual(canvas.nodes.map(node => node.text), [topic, 'Départ', 'Suite'])
+    assert.deepEqual(canvas.edges.map(edge => [edge.fromNode, edge.toNode]), [
+      [canvas.nodes[0].id, canvas.nodes[1].id], [canvas.nodes[0].id, canvas.nodes[2].id],
+    ])
+    await assert.rejects(sandbox.createMap(fixture, fixture, topic + '.canvas', 'Replacement'))
+    assert.equal(shell('cat ' + quote(map)), contents)
+    await assert.rejects(sandbox.createMap(fixture, fixture, '../escape', ''))
+    await assert.rejects(sandbox.createMap(fixture, fixture + '/.obsidian', 'Hidden', ''))
+    console.log('Vault View WSL mind map: OK (JSON Canvas, Unicode, confined destination, exclusive creation)')
     console.log('Vault View real WSL scan: OK (Unicode names, private unique manifests, concurrent scan cleanup)')
   } finally {
-    names.forEach(name => { const file = path.join(fixture, name); if (fs.existsSync(file)) fs.unlinkSync(file) })
-    fs.rmdirSync(fixture)
+    shell('rm -f ' + files + ' ' + quote(map))
+    shell('if [ -d ' + marker + ' ]; then rmdir ' + marker + '; fi && rmdir ' + quote(fixture))
   }
 })().catch(error => { console.error(error); process.exitCode = 1 })
