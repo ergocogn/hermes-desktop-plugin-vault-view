@@ -194,13 +194,23 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
         const changedCalls = calls
         calls = 0
         const repeated = visualEditorToMarkdown(root)
-        return { before, source, after, repeated, unchangedCalls, changedCalls, repeatCalls: calls, tag: markdownTagForSelection('Project demo') }
+        const repeatCalls = calls
+        const range = document.createRange()
+        range.setStart(first.firstChild, 0); range.collapse(true)
+        window.getSelection().removeAllRanges(); window.getSelection().addRange(range)
+        revealMarkdownBlock(root, options)
+        calls = 0
+        root.querySelector('[data-source-active]').textContent = 'Typed text'
+        const typed = visualEditorToMarkdown(root)
+        return { before, source, after, repeated, unchangedCalls, changedCalls, repeatCalls, activeClones: calls, typed, tag: markdownTagForSelection('Project demo') }
       } finally { sourceGroupFingerprint = originalFingerprint }
     })
     assert.equal(performance.before, performance.source)
     assert.equal(performance.unchangedCalls, 0, 'unchanged groups require no DOM clones')
     assert.equal(performance.changedCalls, 1, 'editing one paragraph fingerprints only one group')
     assert.equal(performance.repeatCalls, 0, 'serialized changed group is reused')
+    assert.equal(performance.activeClones, 0, 'typing in the active Markdown block requires no DOM clone')
+    assert.equal(performance.typed, 'Typed text\n\n' + performance.source.slice(performance.source.indexOf('\n\n') + 2))
     assert.equal(performance.after, performance.repeated)
     assert.equal(performance.tag, '#Project-demo')
     assert.match(performance.after, /Edited paragraph/)
@@ -375,6 +385,25 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
     })
     assert.equal(await page.locator('.ov-reading-page').count(), 1)
     assert.match(await page.locator('#mount').innerText(), /Entire replacement/)
+    await page.evaluate(() => {
+      const preview = document.createElement('div')
+      preview.className = 'ov-live-preview'
+      preview.style.cssText = 'height:160px; overflow:auto'
+      const mount = document.getElementById('mount')
+      mount.before(preview)
+      preview.appendChild(mount)
+      readingProps.livePreview = true
+      readingProps.content = ('# Heading\n\n' + 'Paragraph. '.repeat(1500) + '\n\n').repeat(8)
+      remountReading()
+    })
+    assert.equal(await page.locator('.ov-reading-page').count(), 1)
+    await page.evaluate(() => { document.querySelector('.ov-live-preview').scrollTop = 1e8 })
+    await page.waitForFunction(() => document.querySelectorAll('.ov-reading-page').length > 1)
+    const previewPages = await page.locator('.ov-reading-page').count()
+    await page.evaluate(() => { readingProps.content += 'Draft edit'; renderReading() })
+    assert.equal(await page.locator('.ov-reading-page').count(), previewPages, 'typing keeps revealed preview pages')
+    await page.evaluate(() => { readingProps.currentPath = '/vault/another.md'; renderReading() })
+    assert.equal(await page.locator('.ov-reading-page').count(), 1, 'another note starts with one preview page')
     console.log('Vault View browser reading: OK (button, scroll, full-text search, edit handoff, content reset)')
     const linkCheck = await page.evaluate(async () => {
       const opts = { currentPath: '/vault/notes/A.md', vaultPath: '/vault', allFiles: ['/vault/notes/B.md'], allAssets: [] }

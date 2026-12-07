@@ -23,9 +23,9 @@ SCHEMA = {
         "Prepare an existing note in the configured Obsidian vault for explicit delivery to the user. "
         "Use only when the user asks to see or download that note, never for background reads. "
         "After success, put the returned MEDIA tag on its own line in the assistant reply so all Hermes clients receive a file card. Never substitute an obsidian:// link. "
-        "Do not add a ::vault-note directive alongside the MEDIA tag: Desktop already turns this attachment into its Vault View card, while other clients display that directive as raw text. "
+        "Do not add a ::vault-note directive. In a Bots group use the room's attachment action if available; if unavailable, report that delivery is unavailable instead of posting a local path. "
         "Prépare une note existante du vault Obsidian configuré pour un envoi demandé par l’utilisateur. "
-        "Ne pas utiliser pour une lecture en arrière-plan. Après réussite, insérer le tag MEDIA renvoyé sur sa propre ligne dans la réponse. Ne jamais le remplacer par un lien obsidian://. Ne pas ajouter de directive ::vault-note : Desktop transforme déjà cette pièce jointe en carte Vault View, tandis que les autres clients affichent cette directive en texte brut."
+        "Ne pas utiliser pour une lecture en arrière-plan. Après réussite, insérer le tag MEDIA renvoyé sur sa propre ligne dans les conversations compatibles. Ne pas ajouter de directive ::vault-note. Dans un groupe Bots, utiliser l’action de pièce jointe de la salle si elle est disponible. Sinon, signaler que l’envoi est indisponible sans afficher le chemin local."
     ),
     "parameters": {
         "type": "object",
@@ -145,8 +145,8 @@ def present_note(params: object, **_kwargs: object) -> str:
         "path": "/".join(parts),
         "media": "MEDIA:" + file_path,
         "delivery_instructions": {
-            "en": "Include the media value exactly once on its own line in the reply. Do not add a ::vault-note directive or an Obsidian link, even if another guide recommends it: this attachment already provides the Desktop Vault View card and the native file card on other clients.",
-            "fr": "Insère la valeur media exactement une fois sur sa propre ligne dans la réponse. N’ajoute ni directive ::vault-note ni lien Obsidian, même si un autre guide le recommande : cette pièce jointe fournit déjà la carte Vault View sur Desktop et la carte de fichier native sur les autres clients.",
+            "en": "In a Bots group, attach the prepared file using the room's attachment action if available. Otherwise explain that the file could not be attached and omit the local path. In a MEDIA-compatible chat include the media value exactly once on its own line. Do not add a ::vault-note directive or an Obsidian link.",
+            "fr": "Dans un groupe Bots, joins le fichier préparé via l’action de pièce jointe de la salle si elle est disponible. Sinon, indique que le fichier n’a pas pu être joint et omets le chemin local. Dans un chat compatible MEDIA, insère la valeur media exactement une fois sur sa propre ligne. N’ajoute ni directive ::vault-note ni lien Obsidian.",
         },
     }, ensure_ascii=False)
 

@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 
 const ID = 'vault-view'
 const NAME = 'Vault View'
-const VERSION = '0.5.4'
+const VERSION = '0.5.5'
 const VAULT_PATH_DEFAULT = ''
 const VAULT_ENV_KEY = 'WIKI_PATH'
 const STORAGE_VAULT_PATH = ID + ':vault-path'
@@ -55,6 +55,8 @@ const LOCALES = {
     mapExists: 'A file or folder with this name already exists.',
     mapCreateFailed: 'Could not create the map. Check the destination folder and gateway connection.',
     vaultSessionRequired: 'Select an active conversation on the connected gateway, then retry.',
+    readDeliveredNote: 'Read attached note',
+    deliveredNoteUnavailable: 'The attached copy could not be displayed.',
     vaultGatewayError: 'Vault View could not reach the filesystem gateway. Check the active Hermes connection.',
     vaultCommandError: 'The filesystem gateway could not execute the vault check.',
     vaultReplyError: 'The filesystem gateway returned an unreadable response.',
@@ -273,6 +275,8 @@ const LOCALES = {
     mapExists: 'Un fichier ou un dossier de ce nom existe déjà.',
     mapCreateFailed: 'Impossible de créer la carte. Vérifiez le dossier de destination et la connexion à la passerelle.',
     vaultSessionRequired: 'Sélectionnez une conversation active sur la passerelle connectée, puis réessayez.',
+    readDeliveredNote: 'Lire la note jointe',
+    deliveredNoteUnavailable: 'Impossible d’afficher la copie jointe.',
     vaultGatewayError: 'Vault View ne peut pas joindre la passerelle de fichiers. Vérifiez la connexion Hermes active.',
     vaultCommandError: 'La passerelle de fichiers n’a pas pu exécuter la vérification du vault.',
     vaultReplyError: 'La réponse de la passerelle de fichiers est illisible.',
@@ -619,7 +623,19 @@ function serializeVaultTab(tab) {
   }
 }
 
+let draftCheckpointTimer = null
+
+function scheduleDraftCheckpoint() {
+  if (draftCheckpointTimer === null) draftCheckpointTimer = setTimeout(persistVaultTabs, 350)
+}
+
+function flushDraftCheckpoint() {
+  if (draftCheckpointTimer !== null) persistVaultTabs()
+}
+
 function persistVaultTabs() {
+  clearTimeout(draftCheckpointTimer)
+  draftCheckpointTimer = null
   const allTabs = Array.from(vaultTabs.values()).map(serializeVaultTab)
   const state = { activeTabId: activeVaultTabId, tabs: allTabs.map(function(tab) { return { tabId: tab.tabId, path: tab.path } }) }
   const signature = JSON.stringify(state)
@@ -1014,19 +1030,22 @@ function readThemeColor(el, name, fallbackName) {
   return (style.getPropertyValue(name) || style.getPropertyValue(fallbackName) || style.color || '').trim()
 }
 
+function focusedVaultShellSession(state) {
+    const session = readHostAtom(state.focusedSessionId)
+    const owner = readHostAtom(state.focusedSessionOwner)
+    const connection = readHostAtom(state.connectionId)
+    if (!session || (owner && (owner.profile !== readHostAtom(state.profile) ||
+        (connection && owner.connectionId !== connection)))) return null
+    return session
+}
+
 function requestVaultShell(command) {
   const gateway = host.getGateway && host.getGateway()
   const params = { command: command }
   if (gateway && gateway.sessionWire === null) throw new Error(t('vaultGatewayError'))
   if (gateway && gateway.sessionWire === 'canonical') {
-    const state = host.state
-    const session = readHostAtom(state.focusedSessionId)
-    const owner = readHostAtom(state.focusedSessionOwner)
-    const connection = readHostAtom(state.connectionId)
-    if (!session || (owner && (owner.profile !== readHostAtom(state.profile) ||
-        (connection && owner.connectionId !== connection)))) {
-      throw Object.assign(new Error(t('vaultSessionRequired')), { code: 'VAULT_SESSION' })
-    }
+    const session = focusedVaultShellSession(host.state)
+    if (!session) throw Object.assign(new Error(t('vaultSessionRequired')), { code: 'VAULT_SESSION' })
     params.session_id = session
   }
   return host.request('shell.exec', params)
@@ -1989,6 +2008,36 @@ function portableNoteResult(result) {
   return { file: value.file, vault: value.vault, path: path }
 }
 
+async function readDeliveredMarkdown(file) {
+  const url = await file.resolveUrl()
+  const comma = typeof url === 'string' ? url.indexOf(',') : -1
+  if (comma < 0 || !/^data:[^,]*;base64$/i.test(url.slice(0, comma))) throw new Error(t('deliveredNoteUnavailable'))
+  const bytes = Uint8Array.from(atob(url.slice(comma + 1)), char => char.charCodeAt(0))
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+}
+
+function DeliveredMarkdownCard({ file, fallback }) {
+  const t = useVaultI18n()
+  const [open, setOpen] = useState(false)
+  const [reading, setReading] = useState(null)
+  useEffect(function() {
+    if (!open) return
+    let current = true
+    readDeliveredMarkdown(file).then(text => {
+      if (current) setReading({ file, text })
+    }, () => { if (current) setReading({ file, error: true }) })
+    return () => { current = false }
+  }, [open, file])
+  return jsxs('div', { children: [fallback, jsxs('details', {
+    onToggle: event => setOpen(event.currentTarget.open), children: [
+      jsx('summary', { children: t('readDeliveredNote') }),
+      open && reading && reading.file === file ? (reading.error ?
+        jsx('p', { role: 'alert', children: t('deliveredNoteUnavailable') }) :
+        jsx('pre', { style: { whiteSpace: 'pre-wrap', overflow: 'auto', maxHeight: '55vh' }, children: reading.text })) : null,
+    ],
+  })] })
+}
+
 function VaultToolMediaCard({ file, result, sessionId, fallback }) {
   const note = portableNoteResult(result)
   const [configuredVault, setConfiguredVault] = useState('')
@@ -1999,7 +2048,14 @@ function VaultToolMediaCard({ file, result, sessionId, fallback }) {
     }).catch(function() { if (current) setConfiguredVault('') })
     return function() { current = false }
   }, [])
-  if (!note || !file || file.path !== note.file || !sessionId || basename(configuredVault) !== note.vault) return fallback
+  if (!note || !file || file.path !== note.file) return fallback
+  const gateway = host.getGateway && host.getGateway()
+  const state = host.state || {}
+  const focused = sessionId && (sessionId === readHostAtom(state.focusedStoredSessionId) || sessionId === readHostAtom(state.focusedSessionId))
+  if (!focused || basename(configuredVault) !== note.vault || gateway?.sessionWire === null ||
+      (gateway?.sessionWire === 'canonical' && !focusedVaultShellSession(state))) {
+    return typeof file.resolveUrl === 'function' ? jsx(DeliveredMarkdownCard, { file, fallback }, file.path) : fallback
+  }
   return jsx(TranscriptVaultNoteCard, { attrs: { vault: note.vault, path: note.path }, sessionId: sessionId, streaming: false, vaultPath: configuredVault })
 }
 
@@ -2142,6 +2198,10 @@ function computeBacklinks(currentPath, allFiles, contentsByPath) {
 
 function computeOutgoingLinks(currentPath, allFiles, contentsByPath) {
   const text = currentPath && contentsByPath && contentsByPath.get ? contentsByPath.get(currentPath) || '' : ''
+  return outgoingLinksFromText(text, allFiles)
+}
+
+function outgoingLinksFromText(text, allFiles) {
   const seen = new Set()
   return getWikilinkTargets(text).map(function(link) {
     const normalized = normalizeWikiName(link.name)
@@ -2784,7 +2844,7 @@ function renderImage(alt, src, currentPath, vaultPath, allAssets, sizeHint, wiki
 }
 
 function renderInline(text, currentPath, vaultPath, allFiles, allAssets) {
-  let value = escapeHtml(String(text == null ? '' : text).replace(/\\(?=\n|$)/g, '\u0000BR\u0000'))
+  let value = escapeHtml(String(text == null ? '' : text).replace(/\0/g, '\uFFFD').replace(/\\(?=\n|$)/g, '\u0000BR\u0000'))
   const htmlSlots = []
   function keepHtml(html) {
     const token = '\u0000HTML' + htmlSlots.length + '\u0000'
@@ -2836,9 +2896,7 @@ function renderInline(text, currentPath, vaultPath, allFiles, allAssets) {
   value = value.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   value = value.replace(/_([^_]+)_/g, '<em>$1</em>')
   value = value.replace(/\\([\\`*_[\]{}()#+\-.!>])/g, '$1')
-  htmlSlots.forEach(function(html, index) {
-    value = value.replace('\u0000HTML' + index + '\u0000', html)
-  })
+  value = value.replace(/\u0000HTML(\d+)\u0000/g, function(_, index) { return htmlSlots[index] })
   value = value.replace(/\u0000BR\u0000\n?/g, '<br>')
   return value
 }
@@ -2884,6 +2942,7 @@ function createEmbeddedMarked() {
       function renderTable(start, detectOnly) {
         const header = lines[start]
         const separator = lines[start + 1]
+        if (!separator || !separator.includes('|') || !header.includes('|')) return 0
         function splitRow(line) {
           const source = String(line || '').trim()
           const hasRawDelimiter = /(^|[^\\])\|/.test(source)
@@ -3568,9 +3627,13 @@ function visualEditorToMarkdown(root) {
       const group = nodes[i].__sourceGroup
       if (group && group.members.every(function(node, offset) { return nodes[i + offset] === node })) {
         if (group.dirty) {
-          const unchanged = sourceGroupFingerprint(group.members) === group.fingerprint ||
-            (group.members.length === 1 && group.members[0].hasAttribute && group.members[0].hasAttribute('data-source-active') && activeBlockText(group.members[0]) === group.source.trimEnd())
-          group.markdown = unchanged ? group.source : group.members.map(blockDomToMarkdown).join('').trimEnd() + (group.source.match(/\s*$/) || ['\n\n'])[0]
+          const active = group.members.length === 1 && group.members[0].hasAttribute?.('data-source-active')
+          if (active) {
+            group.markdown = activeBlockText(group.members[0]) + group.trailingWhitespace
+          } else {
+            group.markdown = sourceGroupFingerprint(group.members) === group.fingerprint ? group.source :
+              group.members.map(blockDomToMarkdown).join('').trimEnd() + group.trailingWhitespace
+          }
           group.dirty = false
         }
         result += group.markdown
@@ -3624,7 +3687,8 @@ function renderSourcePreservingEditor(root, content, options) {
     holder.innerHTML = marked.parse(page.content, { ...options, headingOffset: page.headingOffset })
     const members = Array.from(holder.childNodes).filter(function(node) { return node.nodeType !== 3 || node.textContent.trim() })
     if (!members.length && page.content) members.push(document.createTextNode(''))
-    const group = { source: page.content, markdown: page.content, dirty: false, members: members, fingerprint: sourceGroupFingerprint(members) }
+    const group = { source: page.content, markdown: page.content, dirty: false, members: members, fingerprint: sourceGroupFingerprint(members),
+      trailingWhitespace: page.content.slice(page.content.trimEnd().length) }
     members.forEach(function(node) { node.__sourceGroup = group; root.appendChild(node) })
   })
   root.__sourceObserver = new MutationObserver(markChangedSourceGroups)
@@ -3655,12 +3719,12 @@ function styleActiveMarkdown(active) {
     return range.toString().length
   }
   const inside = selection && active.contains(selection.anchorNode) && active.contains(selection.focusNode)
-  const anchor = inside ? offset(selection.anchorNode, selection.anchorOffset) : 0
-  const focus = inside ? offset(selection.focusNode, selection.focusOffset) : 0
-  const holder = document.createElement('div')
-  active.removeAttribute('data-heading-level')
+  const holder = document.createDocumentFragment()
   const heading = text.match(/^(#{1,6})\s/)
-  if (heading) active.setAttribute('data-heading-level', String(heading[1].length))
+  if (heading) {
+    const level = String(heading[1].length)
+    if (active.getAttribute('data-heading-level') !== level) active.setAttribute('data-heading-level', level)
+  } else if (active.hasAttribute('data-heading-level')) active.removeAttribute('data-heading-level')
   const tokens = /(^#{1,6}(?=\s)|^\s*(?:[-*+] |\d+[.)] |>[ ]?)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_|(?:^|(?<=\s))#[\p{L}\p{N}_/-]+)/gmu
   let last = 0
   function span(value, className) { const node = document.createElement('span'); node.className = className; node.textContent = value; holder.appendChild(node) }
@@ -3682,7 +3746,9 @@ function styleActiveMarkdown(active) {
   if (current.length === next.length && current.every(function(node, index) {
     return node.nodeType === next[index].nodeType && node.textContent === next[index].textContent && (node.nodeType === 3 || node.className === next[index].className)
   })) return
-  active.replaceChildren(...Array.from(holder.childNodes))
+  const anchor = inside ? offset(selection.anchorNode, selection.anchorOffset) : 0
+  const focus = inside ? (selection.isCollapsed ? anchor : offset(selection.focusNode, selection.focusOffset)) : 0
+  active.replaceChildren(holder)
   if (inside) {
     function point(position) {
       const walker = document.createTreeWalker(active, NodeFilter.SHOW_TEXT)
@@ -4589,6 +4655,12 @@ function styles() {
 const MemoRightSidebar = typeof memo === 'function' ? memo(RightSidebar) : RightSidebar
 const MemoFileTree = typeof memo === 'function' ? memo(FileTree) : FileTree
 
+function VaultSidebarPage({ onOpen }) {
+  const t = useVaultI18n()
+  useEffect(function() { onOpen() }, [onOpen])
+  return jsx('button', { type: 'button', onClick: onOpen, children: t('showVault') })
+}
+
 function VaultTitlebarToggle({ label, onToggle, isActive }) {
   const [hovered, setHovered] = useState(false)
   const [pressed, setPressed] = useState(function() { return Boolean(isActive()) })
@@ -4740,8 +4812,8 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
     if (activePath) next.set(activePath, stableContent)
     return next
   }, [contentsByPath, activePath, stableContent])
-  const backlinks = useMemo(function() { return activePath ? computeBacklinks(activePath, files, graphContents) : [] }, [activePath, files, graphContents])
-  const outgoingLinks = useMemo(function() { return activePath ? computeOutgoingLinks(activePath, files, graphContents) : [] }, [activePath, files, graphContents])
+  const backlinks = useMemo(function() { return activePath ? computeBacklinks(activePath, files, contentsByPath) : [] }, [activePath, files, contentsByPath])
+  const outgoingLinks = useMemo(function() { return activePath ? outgoingLinksFromText(stableContent, files) : [] }, [activePath, files, stableContent])
   const noteTags = useMemo(function() { return activePath ? extractNoteTags(stableContent) : [] }, [activePath, stableContent])
   const outline = useMemo(function() { return parseOutline(stableContent) }, [stableContent])
   const folderCount = useMemo(function() {
@@ -5713,6 +5785,13 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
     const tab = vaultTabs.get(tabId)
     if (tab && (activePath || vaultReady)) {
       tab.context = context
+    }
+    if (tabId === activeVaultTabId) vaultSessionContext = context
+  }, [tabId, vaultPath, activePath, rawContent, outgoingLinks, backlinks, noteTags, dirty, shareWithAgent, vaultReady])
+
+  useEffect(function() {
+    const tab = vaultTabs.get(tabId)
+    if (tab && (activePath || vaultReady)) {
       tab.path = activePath
       tab.snapshot = {
         activePath: activePath,
@@ -5724,11 +5803,11 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
         signature: appliedNoteRevisionRef.current.path === activePath ? appliedNoteRevisionRef.current.signature : '',
         navigation: navigation,
       }
-      persistVaultTabs()
+      if (editMode && rawContent !== savedContent) scheduleDraftCheckpoint()
+      else persistVaultTabs()
       if (tabId === activeVaultTabId && tab.updateTitle) tab.updateTitle()
     }
-    if (tabId === activeVaultTabId) vaultSessionContext = context
-  }, [vaultPath, activePath, rawContent, savedContent, editMode, sourceMode, showLivePreview, navigation, outgoingLinks, backlinks, noteTags, dirty, shareWithAgent, vaultReady])
+  }, [tabId, activePath, rawContent, savedContent, editMode, sourceMode, showLivePreview, navigation, vaultReady])
 
   useEffect(function() {
     if (!vaultPath) return undefined
@@ -6321,7 +6400,8 @@ function MainPane({ tabId = DEFAULT_TAB_ID, initialPath = '', preserveEmpty = fa
                           }),
                           showLivePreview ? jsx('div', {
                             className: 'ov-live-preview',
-                            children: jsx(MarkdownView, {
+                            children: jsx(ProgressiveMarkdownView, {
+                              livePreview: true,
                               content: frontmatter.body,
                               currentPath: activePath,
                               vaultPath: vaultPath,
@@ -7681,8 +7761,9 @@ function readingPageForHeading(pages, index) {
 function ProgressiveMarkdownView(props) {
   const t = useVaultI18n()
   const pages = useMemo(function() { return splitReadingPages(props.content) }, [props.content])
-  const [shown, setShown] = useState({ content: props.content, count: 1 })
-  const count = shown.content === props.content ? Math.min(shown.count, pages.length) : 1
+  const pageKey = props.livePreview ? props.currentPath : props.content
+  const [shown, setShown] = useState({ key: pageKey, count: 1 })
+  const count = shown.key === pageKey ? Math.min(shown.count, pages.length) : 1
   const sentinelRef = useRef(null)
   const readingRef = useRef(null)
   const countRef = useRef(count)
@@ -7690,7 +7771,7 @@ function ProgressiveMarkdownView(props) {
   useEffect(function() {
     const root = readingRef.current
     const scroll = root && root.closest('.ov-main')
-    if (!scroll || !props.currentPath) return undefined
+    if (props.livePreview || !scroll || !props.currentPath) return undefined
     const key = ID + ':reading-positions:' + (props.tabId || 'default')
     let disposed = false, ready = false, timer = null, frame = null, positions = {}
     let interacted = false
@@ -7710,7 +7791,7 @@ function ProgressiveMarkdownView(props) {
       ready = true
       if (!position || interacted || props.headingTarget) return
       const restoredCount = Math.max(1, Math.min(pages.length, Number(position.pages) || 1))
-      setShown({ content: props.content, count: restoredCount })
+      setShown({ key: pageKey, count: restoredCount })
       frame = requestAnimationFrame(function() { frame = requestAnimationFrame(function() { if (!disposed && !interacted) scroll.scrollTop = Math.max(0, Number(position.top) || 0) }) })
     }).catch(function() { if (!disposed) ready = true })
     scroll.addEventListener('scroll', changed)
@@ -7723,25 +7804,25 @@ function ProgressiveMarkdownView(props) {
       scroll.removeEventListener('scroll', changed); scroll.removeEventListener('wheel', interact)
       scroll.removeEventListener('pointerdown', interact); scroll.removeEventListener('keydown', interact)
     }
-  }, [props.currentPath, props.tabId, props.content])
-  const showAll = useCallback(function() { setShown({ content: props.content, count: pages.length }) }, [props.content, pages.length])
+  }, [props.currentPath, props.tabId, props.livePreview, pageKey])
+  const showAll = useCallback(function() { setShown({ key: pageKey, count: pages.length }) }, [pageKey, pages.length])
   const loadMore = useCallback(function() {
     setShown(function(previous) {
-      return { content: props.content, count: Math.min(pages.length, (previous.content === props.content ? previous.count : 1) + 1) }
+      return { key: pageKey, count: Math.min(pages.length, (previous.key === pageKey ? previous.count : 1) + 1) }
     })
-  }, [props.content, pages.length])
+  }, [pageKey, pages.length])
   useEffect(function() {
     if (!props.headingTarget) return
     const page = readingPageForHeading(pages, props.headingTarget.index)
     if (page < 0) return
-    setShown(function(previous) { return { content: props.content, count: Math.max(previous.content === props.content ? previous.count : 1, page + 1) } })
-  }, [props.content, props.headingTarget, pages])
+    setShown(function(previous) { return { key: pageKey, count: Math.max(previous.key === pageKey ? previous.count : 1, page + 1) } })
+  }, [pageKey, props.headingTarget, pages])
   useEffect(function() {
     const sentinel = sentinelRef.current
     if (count >= pages.length || !sentinel || typeof IntersectionObserver === 'undefined') return undefined
     const observer = new IntersectionObserver(function(entries) {
       if (entries.some(function(entry) { return entry.isIntersecting })) { observer.disconnect(); loadMore() }
-    }, { root: sentinel.closest('.ov-main'), rootMargin: '300px 0px' })
+    }, { root: sentinel.closest('.ov-live-preview, .ov-main'), rootMargin: '300px 0px' })
     observer.observe(sentinel)
     return function() { observer.disconnect() }
   }, [count, pages.length, loadMore])
@@ -8204,6 +8285,16 @@ function GraphView({ graphData, activePath, onOpen }) {
   })
 }
 
+function matchesTitleTypo(term, word) {
+  if (term.length < 4 || Math.abs(term.length - word.length) > 1) return false
+  let i = 0
+  while (i < term.length && term[i] === word[i]) i++
+  if (term.length < word.length) return term.slice(i) === word.slice(i + 1)
+  if (term.length > word.length) return term.slice(i + 1) === word.slice(i)
+  return term.slice(i + 1) === word.slice(i + 1) ||
+    (term[i] === word[i + 1] && term[i + 1] === word[i] && term.slice(i + 2) === word.slice(i + 2))
+}
+
 function filterVaultNotes(files, vaultPath, query, contentsByPath = vaultNoteIndex) {
   const q = String(query || '').trim().toLowerCase()
   if (q.startsWith('#')) {
@@ -8216,9 +8307,26 @@ function filterVaultNotes(files, vaultPath, query, contentsByPath = vaultNoteInd
       })
     })
   }
-  return (files || []).filter(function(file) {
-    return !q || relativeToRoot(vaultPath, file).toLowerCase().includes(q) || basenameNoExt(file).toLowerCase().includes(q)
-  })
+  if (!q) return files || []
+  const fold = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const term = fold(q)
+  const terms = term.match(/[\p{L}\p{N}]+/gu) || []
+  const exact = [], prefixes = [], titleMatches = [], pathMatches = [], approximate = []
+  for (const file of files || []) {
+    const title = fold(basenameNoExt(file))
+    const path = fold(relativeToRoot(vaultPath, file))
+    if (title === term || path === term || fold(basename(file)) === term) exact.push(file)
+    else if (title.startsWith(term)) prefixes.push(file)
+    else if (title.includes(term)) titleMatches.push(file)
+    else if (path.includes(term)) pathMatches.push(file)
+    else if (terms.length && !term.includes('/')) {
+      const words = title.match(/[\p{L}\p{N}]+/gu) || []
+      const present = part => words.some(word => word.startsWith(part))
+      if (terms.every(present)) titleMatches.push(file)
+      else if (terms.every(part => present(part) || words.some(word => matchesTitleTypo(part, word)))) approximate.push(file)
+    }
+  }
+  return exact.concat(prefixes, titleMatches, pathMatches, approximate)
 }
 
 async function searchVaultContents(files, query, isCancelled) {
@@ -8246,15 +8354,14 @@ function PaletteCommand({ files, vaultPath, initialQuery, contentsByPath = vault
   const [contentMatches, setContentMatches] = useState([])
   const [searchingContents, setSearchingContents] = useState(false)
   const inputRef = useRef(null)
-  const filtered = useMemo(function() {
-    const named = filterVaultNotes(files, vaultPath, query, contentsByPath)
-    return Array.from(new Set(named.concat(contentMatches))).slice(0, 80)
-  }, [files, vaultPath, query, contentsByPath, contentMatches])
+  const named = useMemo(() => filterVaultNotes(files, vaultPath, query, contentsByPath), [files, vaultPath, query, contentsByPath])
+  const fullResults = named.length >= 80
+  const filtered = useMemo(() => Array.from(new Set(named.concat(contentMatches))).slice(0, 80), [named, contentMatches])
 
   useEffect(function() {
     let cancelled = false
     setContentMatches([])
-    if (String(query || '').trim().length < 3 || String(query).trim().startsWith('#')) {
+    if (fullResults || String(query || '').trim().length < 3 || String(query).trim().startsWith('#')) {
       setSearchingContents(false)
       return function() { cancelled = true }
     }
@@ -8265,7 +8372,7 @@ function PaletteCommand({ files, vaultPath, initialQuery, contentsByPath = vault
       })
     }, 250)
     return function() { cancelled = true; clearTimeout(timer) }
-  }, [files, query])
+  }, [files, query, fullResults])
 
   useEffect(function() {
     setQuery(String(initialQuery || ''))
@@ -8599,6 +8706,19 @@ export default {
       return true
     }
     hideVaultWorkspaceAction = hideVaultWorkspace
+    function openFromSidebar() {
+      return revealRegisteredVaultWorkspace() || restoreVaultWorkspace()
+    }
+    if (vaultTranscriptSdk.ROUTES_AREA && vaultTranscriptSdk.SIDEBAR_NAV_AREA) {
+      ctx.register({ id: 'page', area: vaultTranscriptSdk.ROUTES_AREA, title: NAME,
+        data: { path: '/vault-view' }, render: () => jsx(VaultSidebarPage, { onOpen: openFromSidebar }) })
+      ctx.register({ id: 'nav', area: vaultTranscriptSdk.SIDEBAR_NAV_AREA,
+        data: { path: '/vault-view', label: NAME, codicon: 'book' } })
+      if (vaultTranscriptSdk.SIDEBAR_NAV_PREFS_AREA) ctx.register({
+        id: 'nav-placement', area: vaultTranscriptSdk.SIDEBAR_NAV_PREFS_AREA, order: 10000,
+        data: { order: ['new-session', 'capabilities', 'messaging', 'inbox', 'artifacts', 'cron', 'kanban:kanban-nav', ID + ':nav'] },
+      })
+    }
     function restoreVaultWorkspace() {
       workspaceHidden = false
       workspaceOpenState.set(sessionWorkspacesEnabled ? activeWorkspaceKey : 'global', true)
@@ -8921,8 +9041,11 @@ export default {
       })
     }
 
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', flushDraftCheckpoint)
     ctx.onDispose(function() {
       // Plugin teardown is not a user closing the tab: preserve its saved state.
+      flushDraftCheckpoint()
+      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pagehide', flushDraftCheckpoint)
       disposed = true
       for (const task of vaultIndexQueue.splice(0)) {
         vaultIndexPending.delete(task.file)
@@ -8990,6 +9113,25 @@ export default {
       ctx.register({ id: 'portable-note-media', area: vaultTranscriptSdk.TOOL_MEDIA_RENDERER_AREA,
         data: { tools: ['vault_view_present_note'], render: function(props) { return jsx(VaultToolMediaCard, props) } } })
     }
+    if (typeof host.openWorkspace === 'function') ctx.register({
+      id: 'read-room-attachment', area: 'hermes-bots.markdownAttachment',
+      data: {
+        label: () => t('transcriptOpenNote'),
+        open: function({ key, name, bytes }) {
+          if (disposed) return
+          let text
+          try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+          catch { throw new Error(t('deliveredNoteUnavailable')) }
+          const id = ID + ':room-attachment:' + encodeURIComponent(key)
+          const close = host.openWorkspace(id, {
+            title: name, dock: { pane: 'workspace', pos: 'right' },
+            onClose: () => attachmentPreviewPanes.delete(id),
+            render: () => jsx('pre', { style: { whiteSpace: 'pre-wrap', overflow: 'auto', height: '100%', padding: '1rem' }, children: text }),
+          })
+          attachmentPreviewPanes.set(id, close)
+        },
+      },
+    })
     ctx.register({
       id: 'active-note-context',
       area: COMPOSER_AREAS.middleware,

@@ -6,7 +6,11 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.4.**
+**Version v0.5.5.**
+
+Corrections diverses pour les grandes notes et la recherche. L’aperçu Markdown se charge par sections, l’édition regroupe les écritures du brouillon et le sélecteur retrouve un titre même avec une faute de frappe.
+
+Dans une conversation Desktop compatible, **Lire la note jointe** affiche la copie Markdown envoyée par le bot quand le coffre ne peut pas être ouvert depuis cette conversation. Avec le correctif compagnon de Hermes Bots, une pièce jointe Markdown dans un groupe propose **Ouvrir dans Vault View** à côté de **Télécharger**. Le panneau affiche en lecture seule le texte partagé dans la salle.
 [![Installer dans Hermes Desktop](https://img.shields.io/badge/Installer%20dans-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 ![Vault View affichant une note Markdown liée, l’explorateur, le plan et le graphe dans Hermes Desktop](screenshots/vault-view-light.png)
@@ -58,8 +62,9 @@ Les commandes de navigation de l’agent portent désormais la conversation d’
 ## Changements précédents de la version 0.4.7
 
 - Lecture fiable des longues notes et enregistrement vérifié.
-- Navigation accélérée avec caches bornés et lecture progressive.
+- Les longues notes s’affichent par sections en lecture visuelle et dans l’aperçu à côté de l’éditeur Markdown. Les sections déjà affichées restent visibles pendant la frappe. L’éditeur conserve le texte complet.
 - Mise en forme Markdown pendant l’édition, source préservée, recherche par tags et colonnes adaptatives.
+- Dans le sélecteur de notes, saisissez quelques mots du titre dans l’ordre souhaité. La recherche accepte les préfixes, ignore les accents et tolère une faute par mot saisi d’au moins quatre caractères, y compris deux lettres voisines inversées.
 - Aperçus d’images différés, affichage en détail et aperçu des pièces jointes image/texte/code.
 - Workspaces facultatifs par conversation, onglets épinglés, annuler/rétablir et journal privé des pannes.
 

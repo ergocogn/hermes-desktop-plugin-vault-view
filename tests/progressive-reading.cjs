@@ -32,4 +32,10 @@ for (const content of cases) {
 const huge = ('# Section\n\n' + 'Texte '.repeat(1000) + '\n\n').repeat(20)
 assert.ok(splitReadingPages(huge).length > 1)
 assert.equal(splitReadingPages('x'.repeat(20000)).length, 1, 'never cut one indivisible paragraph')
+const denseParagraph = ('#tag `code` ').repeat(3000) + "`$& $$ $' literal`"
+const denseHtml = marked.parse(denseParagraph, options)
+assert.equal((denseHtml.match(/<code>code<\/code>/g) || []).length, 3000)
+assert.equal((denseHtml.match(/data-tag="tag"/g) || []).length, 3000)
+assert.ok(denseHtml.includes("<code>$&amp; $$ "), 'render replacement-string syntax literally')
+assert.ok(!denseHtml.includes('\u0000'), 'every generated placeholder is resolved')
 console.log('Vault View progressive reading: OK (exact source, code/lists/tables/callouts, CRLF, global outline, indivisible blocks)')

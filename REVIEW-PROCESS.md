@@ -17,6 +17,8 @@ Previous suites established file integrity and UI behavior, not complete catalog
 
 ## Official references
 
+Large-note rendering review (2026-12-07) used the [Desktop SDK](https://github.com/NousResearch/hermes-agent/blob/68907e96591348e3ffd83e54e466fdbd17550bcb/website/docs/developer-guide/desktop-plugin-sdk.md) and the [catalog admission policy and entry schema](https://github.com/NousResearch/hermes-agent/blob/68907e96591348e3ffd83e54e466fdbd17550bcb/plugin-catalog/README.md) at Hermes commit `68907e96591348e3ffd83e54e466fdbd17550bcb`. The change is internal to Markdown rendering and React update dependencies. SDK imports, network sources and agent draft operations are unchanged.
+
 Note link and HTML preview review (2026-12-04) used the Desktop SDK, catalog policy and catalog schema at Hermes commit `d2cf716470ce3aad6bb469594a9850ecda00f024`. Local pages use the public SandboxedFrame with its default guest isolation, a restrictive local document policy, and their own original policies. Local resources are read on an explicit page open. There are no new SDK imports, permissions or agent draft writes.
 
 Vault validation and scan review (2026-12-04): Hermes upstream `d7de0f8f4254c5f42598b1a7d96378379e64c11b`. Reviewed the [Desktop SDK](https://github.com/NousResearch/hermes-agent/blob/d7de0f8f4254c5f42598b1a7d96378379e64c11b/website/docs/developer-guide/desktop-plugin-sdk.md#two-shells), the legacy and canonical `shell.exec` contracts in `tui_gateway/contracts/tools_commands.py`, the catalog admission rules and the entry schema. The existing gateway transport now includes the focused runtime session on the canonical wire. Older SDKs retain the legacy call. There are no additional SDK imports, network destinations or composer changes.

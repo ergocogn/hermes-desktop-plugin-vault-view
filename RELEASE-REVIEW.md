@@ -1,3 +1,11 @@
+# Vault View 0.5.5 — candidate review
+
+The sidebar entry uses the documented route and sidebar contributions reviewed at Hermes commit `68907e96591348e3ffd83e54e466fdbd17550bcb`. These optional SDK exports are feature-detected. The entry reuses the note workspace and its existing tab restoration. The title-bar toggle remains available. There are no additional network sources or agent draft writes.
+
+The version identity check, core regression suites and Edge browser suite passed. The SDK harness covered registration, ordering after Kanban, restored tabs and repeated opening. The sidebar placement and click still require verification in a running Hermes Desktop. The official Hermes plugin validator passed, including the registration probe, security scan and Desktop surface check. The current Desktop SDK, catalog admission rules, schema and surface lint were reviewed at Hermes commit e4f26ef547beb60eafe88e959121511319f350cc. The standalone lint found no prohibited surfaces or review cues. Native OS acceptance remains pending.
+
+The companion Bots patch applies to the group attachment component and its tests at Hermes revision `dd07a043efabd02af5ae4eb26f565cacd6d7ca38`. Thirteen Bots component tests passed. A browser test exercised group and session attachment clicks in both classic and redesigned Desktop renderers with synthetic transport, including scope checks and literal rendering of HTML-looking text. POSIX delivery, file races and direct session actions passed separately. Native Electron’s generic plugin contract probe stopped at gateway readiness before the scenario. Production group delivery and installed-client activation remain unverified.
+
 # Vault View 0.5.4 — release review
 
 Reviewed on 2026-12-04 against Hermes `5278d45c0fb04abaef29579ca49cf5311dbe6d43` (Desktop SDK, catalog admission policy, entry schema and Desktop lint). Both JavaScript entry points in Git have SHA-256 `9b2f8c08fd5d8e6e99807a3270f172d34c08ac12408f8850ff48ec2fb54e4dba`. The release manifest identifies the exact source commit.

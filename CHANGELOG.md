@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.5 - 2026-12-07
+
+Miscellaneous fixes for large-note editing, preview performance and note search.
+
+- Open Vault View from the left navigation below Kanban, or use the existing title-bar toggle.
+- Read a delivered Markdown attachment in a supported Desktop transcript even when the live vault has no matching shell session.
+- Open a committed Markdown attachment from a Bots group in a read-only pane on Desktop builds that include the companion Hermes Bots change.
+
+- Prioritize exact note titles and match accents, reordered words and common typos in the picker. Skip background full-text reads when filename results already fill the picker.
+- Batch draft recovery writes while typing and avoid cloning the active Markdown block for each visual edit.
+- Load the side-by-side Markdown preview in sections and keep revealed sections visible while typing.
+- Speed up Markdown rendering in long paragraphs with many tags or inline code spans. Dollar signs in inline code now display literally.
+- Keep background indexing from reparsing outgoing links in the open note or serializing unchanged tab snapshots.
+
 ## 0.5.4 - 2026-12-04
 
 - Distinguish internal notes, local HTML pages and external links in reading mode and in the contextual Links list. Open HTML in an isolated tab and offer to open the original HTML file when a page requires its original location.

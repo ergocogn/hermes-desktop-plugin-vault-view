@@ -46,7 +46,8 @@ const sandbox = {
     },
   },
   PALETTE_AREA: 'palette',
-  vaultTranscriptSdk: { TRANSCRIPT_DIRECTIVE_AREA: 'transcript.directives' },
+  vaultTranscriptSdk: { TRANSCRIPT_DIRECTIVE_AREA: 'transcript.directives', ROUTES_AREA: 'routes',
+    SIDEBAR_NAV_AREA: 'sidebar.nav', SIDEBAR_NAV_PREFS_AREA: 'sidebarNav.prefs' },
   COMPOSER_AREAS: { middleware: 'middleware', attachments: 'attachments' },
   Codicon() {}, jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }),
   useState: value => [typeof value === 'function' ? value() : value, () => {}], useRef: value => ({ current: value }),
@@ -75,6 +76,12 @@ assert.equal(titlebarContribution.area, 'titleBar.right', 'the toggle uses the p
 const titlebarElement = titlebarContribution.render()
 const titlebarButton = titlebarElement.type(titlebarElement.props)
 const toggle = () => titlebarButton.props.onClick({ stopPropagation() {} })
+const nav = registrations.find(entry => entry.area === 'sidebar.nav')
+assert.equal(nav.data.label, 'Vault View')
+const sidebarRoute = registrations.find(entry => entry.area === 'routes' && entry.data.path === nav.data.path)
+const placements = registrations.find(entry => entry.area === 'sidebarNav.prefs').data.order
+assert.equal(placements[placements.indexOf('kanban:kanban-nav') + 1], 'vault-view:' + nav.id)
+const openFromSidebar = sidebarRoute.render().props.onOpen
 assert.equal(titlebarButton.props.style.order, -1000, 'CSS ordering moves the interactive control before native titlebar actions')
 assert.equal(titlebarButton.props['aria-pressed'], false, 'titlebar shortcut starts inactive while Vault View is hidden')
 const first = toggle()
@@ -84,7 +91,9 @@ assert.equal(opened[0].dock.pos, 'right')
 assert.equal(toggle(), true, 'a registered Vault View pane is masked without relying on visibility heuristics')
 assert.equal(closed.length, 1)
 assert.equal(sandbox.testTabs.count(), 1, 'masking preserves tab metadata')
-assert.equal(toggle(), first, 'the same masked workspace can be restored')
+assert.equal(openFromSidebar(), first, 'sidebar restores the same masked workspace')
+assert.ok(openFromSidebar(), 'sidebar reveals the open tab')
+assert.equal(opened.length, 2, 'selecting the sidebar again preserves the current workspace')
 const second = sandbox.testTabs.open('/synthetic/Second.md')
 assert.notEqual(second, first)
 assert.equal(opened[2].dock.pane, 'plugin-workspace:' + first, 'new tab anchors only to Vault View')
@@ -119,6 +128,17 @@ sandbox.host.state.focusedStoredSessionId = { get: () => 'chat-a' }
 assert.equal(hideButton.props.onClick(), true, 'the deep-link card hides Vault View when its conversation is focused')
 assert.equal(sandbox.testTabs.count(), 2, 'the card hide action preserves tabs')
 assert.equal(renderCard('Second.md').props.children[3].props.children, 'transcriptOpenNote', 'Open replaces Hide note when its tab is masked')
+const reader = registrations.find(entry => entry.area === 'hermes-bots.markdownAttachment').data
+const attached = '# Été\n\n<img src="example.invalid">'
+const receipt = { name: 'Été.md', key: 'room A/event 1/receipt', bytes: new TextEncoder().encode(attached) }
+reader.open(receipt)
+const snapshotId = opened.at(-1).id
+assert.equal(panes.get(snapshotId).render().type, 'pre')
+assert.equal(panes.get(snapshotId).render().props.children, attached)
+reader.open(receipt)
+assert.equal(opened.at(-1).id, snapshotId, 'reopening the receipt reuses its pane')
+assert.throws(() => reader.open({ ...receipt, bytes: Uint8Array.of(0xff) }))
 disposers.forEach(fn => fn())
+assert.equal(panes.has(snapshotId), false, 'unloading releases the room copy')
 assert.equal(atom('plugin-workspace:' + first).listenerCount(), 0, 'dispose releases visibility listeners')
 console.log('Vault View workspace tabs: OK (SDK dock, visibility selection, hide/restore, listener cleanup)')

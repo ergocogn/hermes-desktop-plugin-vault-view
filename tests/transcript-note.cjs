@@ -43,6 +43,25 @@ async function main(){
  assert.equal(ownedMedia.type(ownedMedia.props).type,'div','owned note renders the Vault View card')
  assert.equal(mediaElement.type({...mediaElement.props,file:{path:'/different.md'}}),fallback,'mismatched file keeps native card')
  assert.equal(mediaElement.type({...mediaElement.props,result:'invalid'}),fallback,'untrusted result keeps native card')
+ const groupText = '# Synthétique\n\n<img src="https://example.invalid/test">'
+ let resolves = 0
+ const file = { path: toolResult.file, resolveUrl: async () => {
+   resolves++
+   return 'data:text/markdown;base64,' + Buffer.from(groupText).toString('base64')
+ } }
+ host.getGateway = () => ({ sessionWire: 'canonical' })
+ const liveSession = host.state.focusedSessionId
+ host.state.focusedSessionId = { get: () => null }
+ const delivered = mediaElement.type({...mediaElement.props, file})
+ assert.equal(delivered.type.name, 'DeliveredMarkdownCard', 'a stored chat without a shell can read its delivered copy')
+ assert.equal(mediaElement.type({...mediaElement.props, file, sessionId: null}).type, delivered.type)
+ assert.equal(resolves, 0, 'rendering never reads the attachment')
+ const initialCalls = commands.length
+ assert.equal(await sandbox.readDeliveredMarkdown(file), groupText)
+ await assert.rejects(sandbox.readDeliveredMarkdown({resolveUrl: async () => 'https://example.invalid'}))
+ assert.equal(commands.length, initialCalls, 'reading a delivered copy needs no shell')
+ host.state.focusedSessionId = liveSession
+ delete host.getGateway
  const before=opened.length
  const renderCard=props=>{const element=entry.data.render(props);return element&&element.type(element.props)}
  const card=renderCard({attrs:{vault:path.basename(root),path:relative},streaming:false,sessionId:'chat-a'})

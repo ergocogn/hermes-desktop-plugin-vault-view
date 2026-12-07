@@ -72,6 +72,11 @@ const sandbox = {
 sandbox.globalThis = sandbox
 vm.runInNewContext(source + `
 globalThis.testSessions = {
+  editDraft: (id, rawContent) => {
+    const tab = vaultTabs.get(id)
+    tab.snapshot = { ...tab.snapshot, rawContent }
+    scheduleDraftCheckpoint()
+  },
   open: path => openVaultTab(path),
   mode: enabled => changeWorkspaceModeRuntime(enabled),
   activeKey: () => activeWorkspaceKey,
@@ -141,6 +146,16 @@ const ctx = {
   assert.equal(sandbox.testSessions.tabs().find(tab => tab.id === provisionalId).workspaceKey, 'profile::session:durable-chat', 're-enabling attaches visible global tabs to the current session')
   assert.equal(sandbox.testSessions.tabs().filter(tab => tab.pinned).length, 1, 'pinned tabs remain a separate global set')
 
+  const pinnedId = 'vault-view:tab:pinned'
+  const lastDraft = () => saved.get('vault-view:session-workspaces').pinnedTabs.find(tab => tab.tabId === pinnedId).snapshot.rawContent
+  const beforeTyping = lastDraft()
+  for (let i = 0; i < 20; i++) sandbox.testSessions.editDraft(pinnedId, 'edit ' + i)
+  assert.equal(lastDraft(), beforeTyping)
+  assert.equal(scheduled.filter(task => task.delay === 350 && !task.cancelled).length, 1)
+  flush(350)
+  assert.equal(lastDraft(), 'edit 19')
+  sandbox.testSessions.editDraft(pinnedId, 'final edit')
   disposers.forEach(fn => fn())
+  assert.equal(lastDraft(), 'final edit', 'unloading flushes the last pending draft')
   console.log('Vault View session workspaces: OK (isolation, closed state, provisional migration, mode toggle, pinned drafts)')
 })().catch(error => { console.error(error); process.exitCode = 1 })

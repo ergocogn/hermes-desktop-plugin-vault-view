@@ -82,8 +82,18 @@ assert.deepEqual(Array.from(api.filterVaultNotes(tagFiles, '/vault', '#PROJECT',
 assert.deepEqual(Array.from(api.filterVaultNotes(tagFiles, '/vault', '#project/phase-one', tagContents)), [tagFiles[2]])
 assert.deepEqual(Array.from(api.filterVaultNotes(tagFiles, '/vault', '#missing', tagContents)), [])
 assert.deepEqual(Array.from(api.filterVaultNotes(tagFiles, '/vault', 'project filename', tagContents)), [tagFiles[4]], 'ordinary filename search still works')
+const crowded = Array.from({ length: 100 }, (_, i) => '/vault/Été/Archive ' + i + '.md')
+crowded.push('/vault/Notes/Été.md')
+assert.equal(api.filterVaultNotes(crowded, '/vault', 'ete')[0], '/vault/Notes/Été.md', 'exact accented title stays visible ahead of folder matches')
+const summer = '/vault/Préparation du budget été.md'
+for (const query of ['ete budg', 'bugdet', 'budgt', 'budxget', 'budjet']) {
+  assert.deepEqual(Array.from(api.filterVaultNotes([summer], '/vault', query)), [summer], query)
+}
+assert.deepEqual(Array.from(api.filterVaultNotes([summer], '/vault', 'buxt')), [])
+assert.deepEqual(Array.from(api.filterVaultNotes([summer], '/vault', 'bugdet hiver')), [])
+assert.deepEqual(Array.from(api.filterVaultNotes([summer, '/vault/Bugdet.md'], '/vault', 'bugdet')), ['/vault/Bugdet.md', summer])
 assert.equal(api.ID, 'vault-view')
-assert.equal(api.VERSION, '0.5.4')
+assert.equal(api.VERSION, '0.5.5')
 assert.equal(api.validDetectedPath('/vault/'), '/vault')
 assert.equal(api.validDetectedPath('/vault\nsecret'), '')
 

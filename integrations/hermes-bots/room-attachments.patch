@@ -1,0 +1,108 @@
+--- a/apps/desktop/src/plugins/hermes-bots/canonical-group-attachments.tsx
++++ b/apps/desktop/src/plugins/hermes-bots/canonical-group-attachments.tsx
+@@ -1,5 +1,7 @@
+ import { Button, cn, Codicon, GHOST_ICON_BTN, randomUuid, Tip } from '@hermes/plugin-sdk'
+ import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
++
++import { useContributions } from '@/contrib/react/use-contributions'
+ 
+ import { downloadCanonicalAttachment } from './canonical-attachment-download'
+ import { useCanonicalGroupLabels } from './canonical-group-labels'
+@@ -8,6 +10,10 @@
+ 
+ export interface CanonicalGroupAttachment { attachment_id?: string; event_id?: string; kind: string; name: string; mime: string; size?: number }
+ type Attachment = CanonicalGroupAttachment
++interface MarkdownReader {
++  label: () => string
++  open: (file: { key: string; name: string; bytes: Uint8Array }) => void
++}
+ interface DownloadedAttachment extends Attachment { data_base64: string }
+ export interface CanonicalGroupUploader { upload: (files: File[]) => void }
+ 
+@@ -41,6 +47,8 @@
+   ref?: Ref<CanonicalGroupUploader>
+ } & ({ readOnly: true; onChange?: never } | { readOnly?: false; onChange: (attachments: Attachment[]) => void })) {
+   const labels = useCanonicalGroupLabels()
++  const readers = useContributions('hermes-bots.markdownAttachment')
++  const reader = readers.find(item => item.source === 'plugin:vault-view' && item.id === 'vault-view:read-room-attachment')?.data as MarkdownReader | undefined
+   const input = useRef<HTMLInputElement>(null)
+   const [error, setError] = useState('')
+   const [busy, setBusy] = useState(false)
+@@ -95,7 +103,7 @@
+     finally { queued.current = null; setBusy(false); onUploadingChange?.(false) }
+   }
+ 
+-  async function download(attachment: Attachment) {
++  async function download(attachment: Attachment, openWith?: MarkdownReader) {
+     const signal = lifetime.current?.signal
+ 
+     if (!signal || signal.aborted || !attachment.attachment_id || !attachment.event_id) {return}
+@@ -105,7 +113,12 @@
+       const result = await fetchCanonicalGroupAttachment(binding, attachment.event_id, attachment.attachment_id)
+ 
+       if (signal.aborted) {return}
+-      downloadCanonicalAttachment(result.bytes, result.name, result.mime, signal)
++      if (openWith) {
++        const key = JSON.stringify([binding.connectionId, binding.profile, binding.roomId, attachment.event_id, attachment.attachment_id])
++        openWith.open({ key, bytes: result.bytes, name: result.name })
++      } else {
++        downloadCanonicalAttachment(result.bytes, result.name, result.mime, signal)
++      }
+     } catch (e) { if (!signal.aborted) {setError(e instanceof Error ? e.message : String(e))} }
+     finally { if (!signal.aborted) {setBusy(false)} }
+   }
+@@ -117,6 +130,9 @@
+       <Tip label={labels.download}>
+         <Button aria-label={labels.download} disabled={disabled || busy || !downloads} onClick={() => void download(a)} size="icon-xs" type="button" variant="ghost"><Codicon name="cloud-download" /></Button>
+       </Tip>
++      {readOnly && reader && downloads && a.event_id && a.attachment_id && /\.md$/i.test(a.name) && <Tip label={reader.label()}>
++        <Button aria-label={reader.label()} disabled={disabled || busy} onClick={() => void download(a, reader)} size="icon-xs" type="button" variant="ghost"><Codicon name="book" /></Button>
++      </Tip>}
+       {!readOnly && <Tip label={labels.removeAttachment}>
+         <Button aria-label={labels.removeAttachment} disabled={disabled || busy} onClick={() => onChange?.(attachments.filter(item => item !== a))} size="icon-xs" type="button" variant="ghost"><Codicon name="close" /></Button>
+       </Tip>}
+--- a/apps/desktop/src/plugins/hermes-bots/canonical-group-attachments.test.tsx
++++ b/apps/desktop/src/plugins/hermes-bots/canonical-group-attachments.test.tsx
+@@ -1,6 +1,8 @@
+ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+ import type { ComponentProps } from 'react'
+ import { afterEach, expect, it, vi } from 'vitest'
++
++import { registry } from '@/contrib/registry'
+ 
+ import { expectDownloaded, observeDownloads } from './canonical-download-test-utils'
+ 
+@@ -53,6 +55,33 @@
+   expect(submit).not.toHaveBeenCalled()
+ })
+ 
++it('opens only a committed Markdown attachment with the enabled Vault View reader', async () => {
++  const open = vi.fn()
++  const attachment = { event_id: 'e', attachment_id: 'a', kind: 'file', name: 'Résumé.md', mime: 'text/markdown' }
++  const props = { attachments: [attachment], binding, disabled: false, readOnly: true as const }
++  const view = render(<CanonicalGroupAttachments {...props} />)
++  const find = () => screen.queryByRole('button', { name: 'Open note' })
++  expect(find()).toBeNull()
++  const dispose = registry.register({ id: 'vault-view:read-room-attachment', source: 'plugin:vault-view',
++    area: 'hermes-bots.markdownAttachment', data: { label: () => 'Open note', open } })
++  try {
++    await waitFor(() => expect(find()).toBeTruthy())
++    expect(request).not.toHaveBeenCalled()
++    request.mockResolvedValue({ ...attachment, data_base64: 'IyBoaQ==' })
++    fireEvent.click(find()!)
++    await waitFor(() => expect(open).toHaveBeenCalledOnce())
++    expect(request.mock.calls[0]?.[0]).toMatchObject({ connectionId: binding.connectionId, targetProfile: binding.profile })
++    expect(request.mock.calls[0]?.[1]).toBe('groups.attachment.download')
++    expect(request.mock.calls[0]?.[2]).toMatchObject({ room_id: binding.roomId, event_id: 'e', attachment_id: 'a' })
++    expect(open.mock.calls[0]?.[0]).toEqual({ name: attachment.name, bytes: new Uint8Array([35, 32, 104, 105]),
++      key: JSON.stringify([binding.connectionId, binding.profile, binding.roomId, 'e', 'a']) })
++    view.rerender(<CanonicalGroupAttachments {...props} downloads={false} />)
++    expect(find()).toBeNull()
++    view.rerender(<CanonicalGroupAttachments {...props} attachments={[{ ...attachment, name: 'report.pdf' }]} />)
++    expect(find()).toBeNull()
++  } finally { dispose() }
++})
++
+ it('downloads only the selected committed attachment from its captured owner', async () => {
+   const attachment = { attachment_id: 'file-one', event_id: 'event-one', kind: 'file', name: 'report.bin', mime: 'application/octet-stream' }
+   const save = vi.fn().mockResolvedValue(undefined)

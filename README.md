@@ -6,7 +6,11 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.4.**
+**Version v0.5.5.**
+
+Miscellaneous fixes for large notes and search. The Markdown preview loads in sections, the editor batches draft recovery writes, and the note picker tolerates typos in titles.
+
+In a supported Desktop transcript, **Read attached note** displays the bot's delivered Markdown copy when the chat cannot open the live vault. With the companion Hermes Bots change, **Open in Vault View** appears beside **Download** on a group’s Markdown attachment and opens its shared copy in a read-only pane.
 [![Install in Hermes Desktop](https://img.shields.io/badge/Install%20in-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 ![Vault View displaying a linked Markdown note, explorer, outline, and graph inside Hermes Desktop](screenshots/vault-view-light.png)
@@ -64,8 +68,9 @@ Agent navigation commands now carry their originating conversation. If you switc
 - Complete English/French errors, dialogs, bridge messages and formatting defaults.
 
 - Reliable chunked reading and verified saves for long notes.
-- Faster navigation with bounded, revision-aware caches and progressive reading.
+- Faster navigation with bounded, revision-aware caches. Visual reading and the side-by-side Markdown preview load long notes in sections. The preview keeps revealed sections while you type, and the editor retains the full source.
 - Live Markdown styling, source preservation, tag search and responsive sidebars.
+- In the note picker, enter title words in any order. Search accepts word prefixes, ignores accents and allows one typo per query word of four or more characters, including a swapped pair of adjacent letters.
 - Lazy image previews, a detail viewer, and image/text/code attachment previews.
 - Optional conversation-specific workspaces, pinned tabs, editing undo/redo and private incident diagnostics.
 
