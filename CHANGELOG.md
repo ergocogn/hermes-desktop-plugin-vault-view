@@ -2,50 +2,33 @@
 
 ## 0.6.0 — 2026-12-11
 
-- Disable agent note delivery by default. Set `VAULT_VIEW_ENABLE_NOTE_DELIVERY=1` on the gateway to opt in.
+### Why 0.6.0
 
-- Center the note, folder and mind map creation dialogs within the Vault View pane.
+Version 0.5.5 refined note search, editing and navigation. Version 0.6.0 is a new minor release because it changes three everyday workflows: opening the vault from a conversation, saving edits to the original file, and editing Canvas maps. It also changes how large vaults are loaded and introduces an explicit activation step for agent note delivery. Existing Markdown notes and JSON Canvas files keep their formats.
 
-- Keep the animated vault loading state visible during gateway and conversation startup. Anchor Canvas tools to their cards, show a guide when adding a branch, and connect existing cards from the editing toolbar.
+### Opening the vault and reading notes
 
-- Create notes, folders, and mind maps in the highlighted explorer folder by default. Show a searchable, themed destination list for creation and moving. Open new mind maps in the current pane.
+- Open Vault View beside the current conversation. The sidebar reveals the existing panel, and the tab title follows the note being displayed.
+- Route gateway file requests to the profile that owns the visible conversation when it is on the same gateway connection. When the gateway cannot read the original, use an authorized Desktop folder or display the delivered attachment read-only when available.
+- Coalesce inventory scans, reuse verified recent notes, and load backlink, graph and tag data when needed. Keep background read retries bounded. Virtualize large trees with TanStack Virtual Core and progressively render long notes.
+- Show a loading animation during conversation or gateway startup, with reduced-motion support. Highlight Markdown tags using the theme accent. Sanitize Markdown and Canvas previews with DOMPurify.
 
-- Choose the destination folder separately when creating a Markdown note. Create it exclusively in the selected vault folder, and show write errors in the form.
+### Editing and organizing the vault
 
-- Open the editable original when the focused conversation belongs to another profile on the same gateway connection. Route filesystem requests to the exact profile that owns the runtime session.
+- Save Markdown to the original file when leaving editing, changing notes or closing the tab. Compatible external edits merge in place. Overlapping changes stay in private recovery storage for a retry. Editors can discard their current changes explicitly.
+- Use the highlighted explorer folder for new notes, folders and maps. Creation forms and the move dialog offer a searchable destination list. The three creation dialogs recenter in the Vault View pane while retaining their usual size.
+- Keep quick note search as one command and use consistent icons for panel toggles, pinning and the editing toolbar.
 
-- Add an accent-colored loading indicator with reduced-motion support and an in-dialog themed folder list. Show loading text at startup and use icon-only local controls. Put Canvas editing actions on the second toolbar row, add card and connection colors, and keep linked note insertion and card movement.
-- Automatically save edits when leaving edit mode, switching notes, or closing a note. The editor can discard changes since the last save. Failed writes keep a recovery copy.
-- Update the visible workspace tab title when navigating to another note.
-- Keep the note search as a single icon and place the note editing indicator under the formatting toolbar.
-- Keep Canvas editing controls visible above the board in narrow panes. Double-click a text card or press F2 on it to edit its contents.
-- Use matching toolbar toggles for the explorer and context columns. Remove the extra narrow explorer close button and the hide-note eye from the toolbar.
-- Mirror the context-panel glyph for the explorer and use a pushpin for both the pin command and the pinned-note indicator.
-- Open the delivered Markdown preview when the gateway refuses a note read. Avoid opening an empty folder pane for a note without a readable source.
-- Reveal Vault View from the sidebar without hiding an existing pane. Reuse the granted local vault and restore the requested note when the gateway cannot run filesystem commands.
-- Distinguish the Canvas note-link and color icons, add the palette directly to cards, and let the note picker replace a card without changing its connections.
-- Save Markdown notes in place and stop creating visible conflict copies. Merge disjoint changes, and retain overlapping edits privately.
-- Save the original Canvas on leaving in both local and gateway workspaces. Merge compatible external Canvas changes and retain overlapping edits for a retry.
-- Show validated recent notes from cache, check disk revisions in the background, and maintain the existing workspace pane when selecting another note.
-- Return from the rail to the preceding view without reopening the selected bot session. Put Refresh, New folder, New note and New mind map after the new-tab action.
-- Reuse the granted local vault outside conversations and edit text cards or add branches in local Canvas files. Save local changes to an exclusive copy.
-- Highlight tags with a tinted accent background and heavier text.
-- Open Vault View in the redesigned Desktop tool panel and restore the focused discussion when opening from the navigation rail. Keep the navigation entry after Kanban in the plugin group.
-- Offer read-only access to a folder granted through Hermes when the gateway has no active conversation. Browse folders and read local Markdown without a gateway session.
-- Render the main display and formatting icons at a consistent size. Edit text cards and add branches to existing Canvas maps with conflict-checked saving.
-- Keep the generated entry point below the legacy Desktop 512 KiB loading limit and check its default export.
-- Toggle Vault View from the left navigation, restore the selected discussion, and keep one visible note search button. Use in-pane forms to create notes and folders. The explorer refresh preserves an empty tab, and the local reader can refresh its folder.
-- Apply tag styling and progressive large-note rendering in the local reader. Keep previously rendered pages stable during incremental loading.
+### Editable Canvas maps
 
-## 0.6.0 - 2026-12-10
+- Edit card text under the card, add branches to the right, drag cards and connect existing cards. The card palette and toolbar change card or connection colors.
+- Link a Markdown note from the vault, either as a connected card or by explicitly replacing the selected card while preserving its position and connections.
+- Save changes to the original Canvas when leaving it, including in a granted local vault. Compatible external changes merge in place.
 
-- Combine vault folders and files in one inventory pass and share concurrent scans for the same vault and gateway session. Keep the current note and last successful inventory available during a temporary connection failure.
-- Open notes without starting a vault-wide content read. Index backlinks, the graph and tag searches when needed. Space out retries for failed background reads and keep explicit note openings available.
-- Reuse file revisions during note loading and keep unsaved edits when an external update or a late read reaches the active editor.
-- Keep malformed links from blocking Markdown rendering. Preserve lists across progressive-reading page boundaries and reduce repeated work for large inventories.
-- Render the visible rows of large file trees with TanStack Virtual Core. Keep file actions, search, folder expansion and keyboard access in the same explorer.
-- Sanitize rendered note and Canvas Markdown with DOMPurify. Keep note source and the separate remote image setting intact.
-- Build offline-capable, standalone Desktop artifacts from pinned dependencies. The installed plugin uses the public Hermes SDK and the host React instance.
+### Upgrading
+
+- Agent-side note delivery is disabled by default. To enable it on a trusted gateway, set `VAULT_VIEW_ENABLE_NOTE_DELIVERY=1` in the gateway process environment and restart that gateway. Only enable it where callers are authorized to request vault attachments. Delivered files are copied into the Hermes document cache.
+- Remote images and agent navigation guidance are separate opt-ins. The Desktop distribution bundles pinned runtime dependencies and still loads as a standalone SDK module.
 
 ## 0.5.5 - 2026-12-07
 
