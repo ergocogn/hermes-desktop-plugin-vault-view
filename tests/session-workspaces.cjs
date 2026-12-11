@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8')
+const source = require('./plugin-source.cjs')()
   .replace(/^import .*$/gm, '')
   .replace('export default {', 'globalThis.plugin = {')
   .replace('    Promise.resolve(storageGet(STORAGE_AGENT_COMMAND_ID,', '    globalThis.testPollAgentBridge = pollAgentBridge\n    Promise.resolve(storageGet(STORAGE_AGENT_COMMAND_ID,')

@@ -6,14 +6,13 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.5.**
+**Version v0.6.0.**
 
-Corrections diverses pour les grandes notes et la recherche. L’aperçu Markdown se charge par sections, l’édition regroupe les écritures du brouillon et le sélecteur retrouve un titre même avec une faute de frappe.
+Vault View mutualise les scans simultanés, garde la note à l’écran lors d’une brève coupure et lit les métadonnées du coffre à la demande. L’explorateur affiche les lignes visibles dans les grandes arborescences. L’aperçu filtre le HTML généré et conserve le Markdown d’origine. L’édition regroupe les écritures du brouillon et le sélecteur retrouve un titre même avec une faute de frappe.
 
 Dans une conversation Desktop compatible, **Lire la note jointe** affiche la copie Markdown envoyée par le bot quand le coffre ne peut pas être ouvert depuis cette conversation. Avec le correctif compagnon de Hermes Bots, une pièce jointe Markdown dans un groupe propose **Ouvrir dans Vault View** à côté de **Télécharger**. Le panneau affiche en lecture seule le texte partagé dans la salle.
 [![Installer dans Hermes Desktop](https://img.shields.io/badge/Installer%20dans-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
-![Vault View affichant une note Markdown liée, l’explorateur, le plan et le graphe dans Hermes Desktop](screenshots/vault-view-light.png)
 
 Vault View intègre votre base de connaissances Markdown à la conversation. Retrouvez une note, demandez à Hermes de la créer ou de la mettre à jour, suivez ses liens et gardez plusieurs notes ouvertes dans un espace conçu pour un vault plutôt que dans un simple aperçu de fichier.
 
@@ -42,6 +41,8 @@ L’aperçu prend en charge les pages autonomes ainsi que les scripts classiques
 - Voir [CHAT-NOTES.md](CHAT-NOTES.md) pour l’activation et la recette native. La carte Preview/Télécharger sert des fichiers, pas la navigation Vault View ; elle ne corrige pas un décalage de chemin client/backend.
 
 ## Livraison portable des notes
+
+L’envoi de notes par l’agent est désactivé par défaut. Sur une passerelle de confiance, définissez `VAULT_VIEW_ENABLE_NOTE_DELIVERY=1` dans l’environnement de la passerelle et redémarrez-la pour activer l’outil. Réservez cette option aux agents dont tous les utilisateurs sont autorisés à demander les notes du coffre. Chaque envoi crée une copie dans le cache privé de documents Hermes.
 
 L’outil facultatif `vault_view_present_note`, côté agent, prépare une note Markdown existante comme pièce jointe Hermes standard `MEDIA:` lorsque l’utilisateur demande explicitement à la voir ou à la télécharger. Android et les autres clients gardent leur carte de fichier habituelle. Si les parties agent et Desktop sont installées et activées ensemble dans un même paquet, Vault View remplace la carte Desktop par **Télécharger** et **Ouvrir dans Vault View**. L’installation directe du seul plugin Desktop conserve l’ancienne action `::vault-note`, mais ne peut pas remplacer la carte produite par l’outil. Le plugin Desktop transmet la racine du vault configuré à son outil dans un réglage privé côté gateway. `WIKI_PATH` reste un repli pour une installation agent seule. Voir [CHAT-NOTES.md](CHAT-NOTES.md).
 
@@ -78,7 +79,6 @@ Voir [CHANGELOG.md](CHANGELOG.md) et le guide public de contribution pour les IA
 | --- | --- | --- |
 | Recherchez des notes, parcourez les dossiers, filtrez les tags et consultez les liens. | Écrivez directement ou demandez à Hermes d’utiliser son intégration Obsidian CLI configurée. | Suivez les wikilinks, utilisez Précédent et Suivant, ouvrez des onglets ou naviguez dans le graphe. |
 
-![Paramètres de Vault View avec détection du vault, choix de la langue et contrôles de confidentialité](screenshots/vault-view-settings.png)
 
 ## Fonctionnalités
 
@@ -95,7 +95,7 @@ Voir [CHANGELOG.md](CHANGELOG.md) et le guide public de contribution pour les IA
 - Interface en français, en anglais ou suivant automatiquement la langue de Hermes Desktop
 - Commandes principalement représentées par des icônes, avec libellés et infobulles traduits
 
-Le bouton de gauche affiche ou masque l’explorateur ; celui de droite commande le panneau contextuel. La carte de lien profond affiche **Ouvrir dans Vault View** quand la note est fermée ou masquée, puis **Masquer la note** au même endroit quand elle est ouverte. Le masquage conserve les onglets et les brouillons non enregistrés ; la réouverture restaure ou active l’onglet existant.
+Le bouton d’une note jointe ouvre l’original si la passerelle peut le lire. Sinon, il affiche la copie jointe en lecture seule dans le panneau latéral. L’entrée du menu gauche affiche Vault View à côté de la conversation. Si la passerelle ne donne pas accès aux fichiers, Vault View peut lire le coffre configuré via une autorisation de dossier Hermes Desktop. Utilisez l’icône de dossier pour l’autoriser une première fois. Le bouton de gauche affiche ou masque l’explorateur ; celui de droite commande le panneau contextuel. La carte de lien profond affiche **Ouvrir dans Vault View** quand la note est fermée ou masquée, puis **Masquer la note** au même endroit quand elle est ouverte. Le masquage conserve les onglets et les brouillons non enregistrés ; la réouverture restaure ou active l’onglet existant.
 
 ## Fonctionnement avec Hermes
 
@@ -105,23 +105,19 @@ Le `plugin.js` à la racine reste le point d’entrée autonome. `plugin.yaml` c
 
 ## Installation
 
-Vault View est un Desktop Plugin Hermes autonome. Il ne nécessite ni compilation, ni paquet npm, ni composant Python.
-
-#Le `plugin.js` à la racine reste le point d’entrée autonome. `plugin.yaml` contient uniquement les métadonnées du catalogue ; `desktop/plugin.js` est une copie identique pour l’installation depuis le catalogue. Aucun composant Python, outil Agent ou dépendance d’exécution n’est ajouté.
+L’archive contient un point d’entrée autonome pour Hermes Desktop avec ses bibliothèques intégrées. L’installation Desktop seule ne nécessite ni compilation ni npm. Le paquet unifié inclut aussi l’outil Python facultatif côté agent.
 
 ## Installation en un clic
 
-Ouvrez cette page sur l’ordinateur où Hermes Desktop est installé, puis sélectionnez **Installer dans Hermes Desktop** :
+Le bouton **Installer dans Hermes Desktop** installe la version disponible dans le dépôt public. Pour installer une archive de distribution, utilisez la procédure manuelle ci-dessous.
 
 [**Installer Vault View dans Hermes Desktop**](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
 Hermes demande une confirmation avant l’installation. Si ce lien n’est pas pris en charge par votre version de Hermes Desktop, utilisez l’installation manuelle ci-dessous.
 
-#Le `plugin.js` à la racine reste le point d’entrée autonome. `plugin.yaml` contient uniquement les métadonnées du catalogue ; `desktop/plugin.js` est une copie identique pour l’installation depuis le catalogue. Aucun composant Python, outil Agent ou dépendance d’exécution n’est ajouté.
-
 ## Installation manuelle
 
-1. Copiez ce dépôt dans le dossier actif des plugins Hermes Desktop sous le nom `vault-view`.
+1. Extrayez le dossier `vault-view` de l’archive dans le dossier actif des plugins Hermes Desktop.
 2. Vérifiez que le point d’entrée est `$HERMES_HOME/desktop-plugins/vault-view/plugin.js`.
 3. Rechargez les Desktop Plugins dans les paramètres Hermes.
 4. Activez **Vault View**.
@@ -130,7 +126,13 @@ Utilisez le dossier indiqué par Hermes Desktop. L’application Desktop et son 
 
 ## Configuration
 
-Sur une passerelle Hermes qui exige une session, sélectionnez une conversation active de cette passerelle avant de valider le vault. Saisissez le chemin tel que la passerelle le voit. Vault View vérifie le dossier `.obsidian` et distingue les erreurs de connexion, d’exécution et de réponse. Un échec du scan préserve le dernier inventaire et la note ouverte.
+Dans la nouvelle interface Hermes Desktop, l’entrée Vault View ouvre le panneau latéral d’Overview. Si la passerelle exige une discussion, le bouton **Ouvrir un dossier de coffre local** permet de parcourir un dossier autorisé dans Hermes et de lire le Markdown source. Cette vue en lecture seule utilise les dossiers visibles depuis le sélecteur du poste Desktop.
+
+Survolez, sélectionnez ou donnez le focus à une carte Canvas pour afficher les icônes de modification, d’ajout de branche et de déplacement. Double-cliquez sur une carte texte ou appuyez sur **F2** pour ouvrir le champ près de la carte. Faites glisser la poignée de déplacement ou utilisez les touches fléchées lorsqu’elle a le focus. La deuxième rangée au-dessus du titre sert aux actions de modification, d’ajout de branche, d’insertion de note et de couleur. Sélectionnez une liaison pour en changer la couleur dans cette même barre. L’icône de chaîne permet de lier une note existante. Le sélecteur ajoute par défaut une carte reliée. Cochez l’option de remplacement pour garder la carte sélectionnée et ses liaisons. L’icône de palette est accessible dans la barre d’édition et sur la carte. La palette s’ouvre près de la carte, en dessous lorsque l’espace le permet. Utilisez **Relier à une autre carte**, puis sélectionnez la destination pour ajouter une liaison. Les branches se placent à droite de leur carte de départ. Les cartes texte utilisent le rendu Markdown de Vault View. Vault View enregistre les modifications dans le fichier Canvas d’origine quand vous le quittez. Si un autre éditeur a changé le fichier, Vault View fusionne les modifications compatibles et conserve en attente celles qui se chevauchent.
+
+Vault View enregistre automatiquement quand vous quittez le mode édition, changez de note ou fermez son onglet. Pour revenir à la dernière version enregistrée, utilisez **Annuler les modifications** dans la barre d’édition avant de quitter. Si le fichier a changé sur le disque, Vault View fusionne les modifications distinctes dans la note d’origine. Les modifications qui se chevauchent sont conservées en privé pour une nouvelle tentative. En cas d’échec d’écriture, Vault View conserve les modifications et réessaie à la réouverture. Le retour à une note récemment lue peut l’afficher depuis le cache pendant la vérification de sa version.
+
+Sur une passerelle Hermes qui exige une session, sélectionnez une conversation active de cette passerelle avant de valider le vault. Saisissez le chemin Unix absolu tel que la passerelle le voit. Vault View vérifie le dossier `.obsidian` et distingue les erreurs de connexion, d’exécution et de réponse. Un échec du scan préserve le dernier inventaire et la note ouverte.
 
 Vault View recherche automatiquement le vault déjà configuré dans Hermes par `WIKI_PATH`. Si aucun vault `.obsidian` valide n’est trouvé, sélectionnez sa racine dans les paramètres.
 

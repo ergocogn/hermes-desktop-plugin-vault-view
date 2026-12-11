@@ -17,6 +17,7 @@ Read [REVIEW-PROCESS.md](REVIEW-PROCESS.md) and [RELEASE-CHECKLIST.md](RELEASE-C
 
 - Keep changes focused on a reproducible issue or clearly described feature.
 - Preserve the directly loadable plugin format and use documented public APIs.
+- Edit the Desktop source under `src/` and rebuild the two standalone entries with `npm run build`.
 - Preserve note content, unsaved edits, conflict handling, navigation and accessibility.
 - Keep interface text localizable and follow the application's theme.
 - Add meaningful regression tests for bug fixes. Use synthetic notes and attachments.

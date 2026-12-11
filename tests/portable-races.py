@@ -37,7 +37,7 @@ for attack in ("directory_symlink", "fifo"):
             return original_open(path, flags, *args, **kwargs)
         descriptors = Path("/proc/self/fd")
         before = len(list(descriptors.iterdir())) if descriptors.is_dir() else None
-        with patch.object(Path, "home", return_value=base), patch.dict(os.environ, {"WIKI_PATH": str(root), "HERMES_HOME": str(base / ".hermes")}), patch.object(module.os, "open", side_effect=swap):
+        with patch.object(Path, "home", return_value=base), patch.dict(os.environ, {"VAULT_VIEW_ENABLE_NOTE_DELIVERY": "1", "WIKI_PATH": str(root), "HERMES_HOME": str(base / ".hermes")}), patch.object(module.os, "open", side_effect=swap):
             result = json.loads(module.present_note({"path": "Notes/Example.md"}))
         assert attacked, attack
         assert result["success"] is False, (attack, result)

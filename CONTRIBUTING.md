@@ -17,9 +17,17 @@ Keep the Desktop half based only on public Hermes SDK capabilities. The optional
 
 Contributions are licensed under the repository’s [MIT License](LICENSE).
 
+## Development build
+
+Edit the source in `src/`. From the plugin directory, run `npm ci` and `npm run build` before running the regression suites. Commit both generated entries when the source changes. `npm run check:build` verifies that the generated files match the source and are byte-identical. The distribution includes both entries and the third-party notices. Hermes loads the generated JavaScript directly.
+
+The build uses pinned npm packages and embeds browser code in the plugin file. The plugin imports React and the SDK from Hermes. It uses the same module in both the standalone and catalog package layouts. See [Architecture decisions](ARCHITECTURE.md) and [third-party notices](THIRD-PARTY-NOTICES.txt).
+
 ## Regression checks
 
 Use `node tests/verify.cjs` for the core regression suites, or `node tests/verify.cjs --browser` to also require the Playwright browser suite. Set `PLAYWRIGHT_MODULE` if using an existing Playwright installation. See [REVIEW-PROCESS.md](REVIEW-PROCESS.md) for the upstream rule review and official/manual checks not covered by this runner.
+
+The explorer browser test uses React and ReactDOM to mount the plugin in the test page. It can resolve them from a sibling Hermes checkout, or from the project directory specified by `VAULT_TEST_MODULE_ROOT`. Run `npm ci` before the browser suite to provide the fixture's esbuild dependency.
 
 On a POSIX filesystem, also run `python3 tests/portable-note.py`, `python3 tests/portable-races.py` and `node tests/transcript-note.cjs`. These use synthetic fixtures to verify delivery, path confinement during directory changes, special-file rejection and explicit conversation actions. `node tests/canvas-security.cjs` covers inert Canvas content and confined explicit navigation and is included in the core runner.
 

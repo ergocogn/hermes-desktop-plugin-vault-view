@@ -6,14 +6,13 @@
 
 [English](README.md) · [Français](README.fr.md)
 
-**Version v0.5.5.**
+**Version v0.6.0.**
 
-Miscellaneous fixes for large notes and search. The Markdown preview loads in sections, the editor batches draft recovery writes, and the note picker tolerates typos in titles.
+Vault View coalesces simultaneous scans, keeps notes visible through brief gateway failures, and reads vault-wide metadata only when a feature needs it. Large explorers render the visible rows, and note previews sanitize HTML while retaining the original Markdown. The editor batches draft recovery writes, and the note picker tolerates typos in titles.
 
 In a supported Desktop transcript, **Read attached note** displays the bot's delivered Markdown copy when the chat cannot open the live vault. With the companion Hermes Bots change, **Open in Vault View** appears beside **Download** on a group’s Markdown attachment and opens its shared copy in a read-only pane.
 [![Install in Hermes Desktop](https://img.shields.io/badge/Install%20in-Hermes%20Desktop-2563eb)](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
-![Vault View displaying a linked Markdown note, explorer, outline, and graph inside Hermes Desktop](screenshots/vault-view-light.png)
 
 Vault View brings your Markdown knowledge base into the conversation. Find a note, ask Hermes to create or update it, follow its links, and keep several notes open in a workspace designed for a vault—not a generic file preview.
 
@@ -42,6 +41,8 @@ Self-contained HTML and local classic scripts and stylesheets in the page folder
 - See [CHAT-NOTES.md](CHAT-NOTES.md) for activation, compatibility and native acceptance. The standard Preview/Download card serves files, not Vault View navigation, and does not repair a client/backend path mismatch.
 
 ## Portable note delivery
+
+Agent-side note delivery is disabled by default. On a trusted gateway, set `VAULT_VIEW_ENABLE_NOTE_DELIVERY=1` for the gateway process and restart it to opt in. Enable it only if all callers of that agent may request vault attachments. Each delivery creates a private cached copy under the Hermes document cache lifecycle.
 
 The optional agent-side `vault_view_present_note` tool prepares an existing Markdown note as a standard Hermes `MEDIA:` file attachment when the user explicitly asks to see or download it. Android and other clients keep their normal file card. If the agent and Desktop halves are installed together as one enabled package, Vault View replaces the Desktop card with **Download** and **Open in Vault View**. A direct Desktop-only installation continues to support the older `::vault-note` action but cannot claim the tool's file card. The Desktop plugin shares its configured vault root with the agent tool through a private gateway-side file. For an agent-only install, `WIKI_PATH` remains available as a fallback. See [CHAT-NOTES.md](CHAT-NOTES.md).
 
@@ -84,7 +85,6 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete changes and [AGENTS.md](AGENTS
 | --- | --- | --- |
 | Search notes, browse folders, filter tags, and inspect links. | Write directly or ask Hermes to work through its configured Obsidian CLI. | Follow wikilinks, use Back and Forward, open tabs, or jump through the graph. |
 
-![Vault View settings showing vault detection, language selection, and privacy controls](screenshots/vault-view-settings.png)
 
 ## Features
 
@@ -101,7 +101,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete changes and [AGENTS.md](AGENTS
 - English, French, or automatic Hermes Desktop language selection
 - Icon-first controls with localized labels and tooltips
 
-The left toolbar button shows or hides the explorer; the right toolbar button controls the context panel. A deep-link card shows **Open in Vault View** when the note is closed or masked, and **Hide note** in the same place when it is open. Hiding retains open tabs and unsaved drafts; reopening restores or focuses the existing tab.
+Opening an attached note displays the original when the gateway can read it, or opens the delivered copy read-only in the side panel when it cannot. The left navigation entry reveals Vault View beside the conversation. When the gateway cannot provide filesystem access, Vault View can read the configured vault through a Hermes Desktop folder grant. Grant the folder once using the folder icon if it is not already authorized. The left toolbar button shows or hides the explorer; the right toolbar button controls the context panel. A deep-link card shows **Open in Vault View** when the note is closed or masked, and **Hide note** in the same place when it is open. Hiding retains open tabs and unsaved drafts; reopening restores or focuses the existing tab.
 
 ## How it works with Hermes
 
@@ -111,11 +111,11 @@ The root `plugin.js` remains the standalone entry point. `plugin.yaml` contains 
 
 ## Installation
 
-Vault View is a standalone Hermes Desktop Plugin. It requires no build step, npm package, or Python component.
+The distribution includes a standalone Hermes Desktop entry point with its browser libraries bundled. Desktop-only installation requires no build tools or npm dependencies. The unified package also includes the optional Python agent tool.
 
 ### One-click installation
 
-Open this page on the computer running Hermes Desktop, then select **Install in Hermes Desktop**:
+Use **Install in Hermes Desktop** to install the version available from the public repository. Use the manual steps below for a distribution archive.
 
 [**Install Vault View in Hermes Desktop**](hermes://plugin/install?repo=ergocogn/hermes-desktop-plugin-vault-view)
 
@@ -123,7 +123,7 @@ Hermes asks for confirmation before installing. If the link is not available in 
 
 ### Manual installation
 
-1. Copy this repository into the active Hermes Desktop plugin directory as `vault-view`.
+1. Extract the `vault-view` folder from the distribution archive into the active Hermes Desktop plugin directory.
 2. Confirm that the entry point is `$HERMES_HOME/desktop-plugins/vault-view/plugin.js`.
 3. Reload Desktop Plugins in Hermes Settings.
 4. Enable **Vault View**.
@@ -132,7 +132,13 @@ Use the plugin directory shown by Hermes Desktop. The Desktop application and it
 
 ## Configuration
 
-On a session-scoped Hermes gateway, select an active conversation on the connected gateway before validating the vault. Enter the path as seen by that gateway. Vault View checks its `.obsidian` directory and reports connection, command and response errors separately. A failed inventory preserves the last listing and open note.
+In redesigned Hermes Desktop, the Vault View navigation item opens the tool panel beside Overview. If the filesystem gateway needs a conversation, **Open a local vault folder** lets you browse folders and read source Markdown from a folder granted through Hermes. The Desktop machine, including any filesystem locations visible to its file picker, supplies this read-only view.
+
+Hover over, focus, or select a Canvas card for its edit, branch and move icons. Double-click a text card or press **F2** to edit in a popover beside it. Drag the move icon or use its arrow keys. The editing toolbar on the second row above the title offers edit, branch, insert-note and color actions for the selection. Select a connection to change its color there. Use the chain icon to link an existing note. The picker adds a connected card by default. Select the replacement option to reuse the selected card and its connections. The palette icon is available in the editing toolbar and on the card. Its palette opens beside the card, below it where space permits. Use **Connect to another card** and then select the destination to add a connection. Branches appear to the right of the source card. Text cards render Markdown using the Vault View preview. Vault View saves Canvas edits to the original file when you leave it. If another editor changed the file, Vault View merges compatible changes. Overlapping edits are retained for a retry.
+
+Vault View saves automatically when you leave edit mode, switch notes, or close the note tab. Use **Discard changes** in the editing toolbar to revert to the last saved version before leaving. If the file changed externally, Vault View merges disjoint edits into the original note. Overlapping edits stay in private storage for a later retry. If a write fails, Vault View keeps the edits and retries when you reopen the note. Returning to a recently opened note can display it from cache while Vault View checks its revision.
+
+On a session-scoped Hermes gateway, select an active conversation on the connected gateway before validating the vault. Enter the absolute Unix path as seen by that gateway. Vault View checks its `.obsidian` directory and reports connection, command and response errors separately. A failed inventory preserves the last listing and open note.
 
 Vault View automatically looks for the vault already configured through Hermes `WIKI_PATH`. If no valid `.obsidian` vault is found, select its root in the settings panel.
 
@@ -150,7 +156,6 @@ Selecting text inside a note enables the quote action in the top toolbar and add
 - Navigation guidance is an independent opt-in and is localized.
 - The vault path is stored in Vault View's private local plugin storage and a private gateway-side setting used by its optional delivery tool. Explicit delivery creates a retained file snapshot in the host document cache. These local data are not included in the package.
 
-The screenshots use a synthetic demonstration vault. They contain no personal path, private conversation, or real note content, and their PNG metadata has been removed.
 
 ## Compatibility
 

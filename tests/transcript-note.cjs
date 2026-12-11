@@ -4,7 +4,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'), path=require('node:path'),vm=require('node:vm')
 const {execFileSync}=require('node:child_process')
 const pluginPath=process.env.VAULT_PLUGIN_SOURCE || (fs.existsSync(path.join(__dirname,'candidate/plugin.js')) ? path.join(__dirname,'candidate/plugin.js') : path.join(__dirname,'..','plugin.js'))
-const source=fs.readFileSync(pluginPath,'utf8').replace(/^import .*$/gm,'').replace('export default {','globalThis.plugin = {')
+const source=(process.env.VAULT_PLUGIN_SOURCE || fs.existsSync(path.join(__dirname,'candidate/plugin.js')) ? fs.readFileSync(pluginPath,'utf8') : require('./plugin-source.cjs')()).replace(/^import .*$/gm,'').replace('export default {','globalThis.plugin = {')
 const root=fs.mkdtempSync(path.join(process.env.TMPDIR || __dirname,'vault-note-fixture-'))
 fs.mkdirSync(path.join(root,'Notes')); fs.mkdirSync(path.join(root,'.obsidian'))
 const relative='Notes/Recette été — accès ERP.md'

@@ -17,7 +17,7 @@ const sandbox = {
     return { result: { code: fail ? 1 : 0, stdout: '', stderr: fail ? 'no association' : '' } }
   } },
 }
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8')
+const source = require('./plugin-source.cjs')()
   .replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
 vm.runInNewContext(source + '\nglobalThis.api = { openVaultAttachment, attachmentPreviewKind, openVaultFile, openNoteInObsidian, shellExec, context(value) { pluginCtx = value } }', sandbox)
 sandbox.api.context({ os: { openExternal() { externalCalls++; return true }, revealPath(candidate) { reveals.push(candidate); return revealSuccess } } })

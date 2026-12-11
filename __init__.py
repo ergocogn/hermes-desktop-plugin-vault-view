@@ -81,6 +81,8 @@ def _configured_root() -> Path | None:
 
 def present_note(params: object, **_kwargs: object) -> str:
     """Stage an explicitly requested immutable attachment; preserve the note source."""
+    if os.environ.get("VAULT_VIEW_ENABLE_NOTE_DELIVERY") != "1":
+        return json.dumps({"success": False, "error": "delivery_disabled"})
     parts = _relative_note(params.get("path") if isinstance(params, dict) else None)
     if not parts:
         return json.dumps({"success": False, "error": "invalid_path"})

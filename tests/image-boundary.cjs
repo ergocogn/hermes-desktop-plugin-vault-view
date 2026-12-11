@@ -6,7 +6,7 @@ let canonical = '/vault\n/private/outside.png'
 const commands = []
 const sandbox = { console: { error() {} }, TextDecoder, TextEncoder, Uint8Array, atob, btoa,
   host: { request: async (_, { command }) => { commands.push(command); return { result: { code: 0, stdout: canonical } } } } }
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8').replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
+const source = require('./plugin-source.cjs')().replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
 vm.runInNewContext(source + '\nglobalThis.api = { canonicalVaultFilePath, canonicalPathCommand, loadImageDataUrl, readImageOriginal, resolveImagePath, isPathInsideVault }', sandbox)
 ;(async () => {
   const api = sandbox.api

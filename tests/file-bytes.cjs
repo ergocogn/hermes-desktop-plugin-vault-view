@@ -4,7 +4,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const pluginPath = path.join(__dirname, '..', 'plugin.js')
-const original = fs.readFileSync(pluginPath, 'utf8')
+const original = require('./plugin-source.cjs')()
 
 async function readFixture(source, fixture, options = {}) {
   const commands = []

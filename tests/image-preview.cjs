@@ -27,12 +27,12 @@ const sandbox = {
     } else if (command.startsWith('tail ')) {
       const target = command.match(/tail -c \+\d+ '([^']+)'/)[1]
       stdout = files.get(target).toString('base64')
-    } else if (command.startsWith('rm -f')) files.delete(command.match(/'([^']+)'/)[1])
+    } else if (command.startsWith('unlink ')) files.delete(command.match(/'([^']+)'/)[1])
     else throw Error('Unexpected command')
     return { result: { code: 0, stdout } }
   } },
 }
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8').replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
+const source = require('./plugin-source.cjs')().replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
 vm.runInNewContext(source + '\nglobalThis.preview = readImageThumbnailDataUrl', sandbox)
 ;(async () => {
   const first = sandbox.preview('/vault/first.png')

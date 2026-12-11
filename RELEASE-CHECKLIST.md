@@ -16,6 +16,8 @@ Use this checklist afresh for each candidate. Record exact source commit, upstre
 
 Core command: `node tests/verify.cjs`. Browser-inclusive command: `node tests/verify.cjs --browser`. A skipped browser, WSL, official-validator or native check must remain explicitly unperformed; a previous release's result is not current evidence.
 
+- Locked build inputs, byte-identical entry points and current output using `npm run check:build`.
+- License notices for bundled runtime dependencies and an archive built from the explicit distribution file list.
 - JavaScript syntax and plugin behavior checks.
 - Exact UTF-8/binary transport, long notes, obsolete-read cancellation and atomic save integrity.
 - Revision-aware note/image caches, memory eviction and changed-file invalidation.

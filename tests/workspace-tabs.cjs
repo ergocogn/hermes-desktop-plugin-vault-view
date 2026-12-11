@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8')
+const source = require('./plugin-source.cjs')()
   .replace(/^import .*$/gm, '')
   .replace('export default {', 'globalThis.plugin = {')
 const panes = new Map()
@@ -40,7 +40,7 @@ const sandbox = {
     },
     openWorkspace(id, options) {
       assert.equal(typeof options.render, 'function', 'every restored or existing workspace registration requires a render function')
-      opened.push({ id, dock: options.dock })
+      opened.push({ id, dock: options.dock, surface: options.surface, title: options.title })
       panes.set(id, options)
       return () => { closed.push(id); panes.delete(id); atom('plugin-workspace:' + id).set(false); options.onClose() }
     },
@@ -60,6 +60,8 @@ globalThis.testTabs = {
   open: path => openVaultTab(path),
   active: () => activeVaultTabId,
   count: () => vaultTabs.size,
+  updatePath: (id, path) => { const tab = vaultTabs.get(id); tab.path = path; tab.updateTitle() },
+  dirty: (id, path) => { vaultTabs.get(id).snapshot = { activePath: path, rawContent: 'draft', savedContent: 'disk' } },
 }`, sandbox)
 const ctx = {
   storage: {
@@ -88,12 +90,16 @@ const first = toggle()
 assert.match(first, /^vault-view:(?:workspace|tab:[a-z0-9-]+)$/)
 assert.equal(opened[0].dock.pane, 'workspace', 'first tab uses the SDK workspace dock')
 assert.equal(opened[0].dock.pos, 'right')
+assert.equal(opened[0].surface, 'tool-panel')
+assert.ok(placements.indexOf('connections') < placements.indexOf('kanban:kanban-nav'))
+assert.equal(placements.at(-1), 'vault-view:nav')
 assert.equal(toggle(), true, 'a registered Vault View pane is masked without relying on visibility heuristics')
 assert.equal(closed.length, 1)
 assert.equal(sandbox.testTabs.count(), 1, 'masking preserves tab metadata')
 assert.equal(openFromSidebar(), first, 'sidebar restores the same masked workspace')
-assert.ok(openFromSidebar(), 'sidebar reveals the open tab')
-assert.equal(opened.length, 2, 'selecting the sidebar again preserves the current workspace')
+assert.equal(openFromSidebar(), first, 'the second sidebar click keeps Vault View open')
+assert.equal(opened.length, 2, 'closing Vault View does not open another workspace')
+assert.equal(openFromSidebar(), first, 'the next click reveals the same tab')
 const second = sandbox.testTabs.open('/synthetic/Second.md')
 assert.notEqual(second, first)
 assert.equal(opened[2].dock.pane, 'plugin-workspace:' + first, 'new tab anchors only to Vault View')
@@ -111,10 +117,24 @@ assert.equal(sandbox.testTabs.count(), 2, 'restore does not duplicate tabs')
 assert.equal(opened[3].dock.pane, 'workspace', 'the first restored pane anchors beside the conversation, not a suspended Vault View pane')
 assert.equal(opened[3].dock.pos, 'right')
 assert.equal(opened[4].dock.pane, 'plugin-workspace:' + opened[3].id, 'the next restored pane joins the registered Vault View group')
-assert.equal(typeof panes.get(opened[4].id).render().props.onHide, 'function', 'the note pane offers a hide action')
-assert.equal(panes.get(opened[4].id).render().props.onHide(), true, 'hiding from a note pane retires the workspace')
-assert.equal(sandbox.testTabs.count(), 2, 'the note hide action preserves open tabs and drafts')
-assert.ok(toggle(), 'the note pane can be restored after hiding')
+assert.equal(panes.get(opened[4].id).render().props.onHide, undefined, 'the note pane has no extra hide action')
+for (const side of ['left', 'right']) {
+  let visible = true
+  const props = { side, visible, label: 'Hide ' + side, onChange: value => { visible = value } }
+  const openedColumn = sandbox.VaultColumnToggle(props)
+  assert.equal(openedColumn.props.children.props.name, 'layout-sidebar-right')
+  assert.equal(openedColumn.props.children.props.style?.transform, side === 'left' ? 'scaleX(-1)' : undefined)
+  assert.equal(openedColumn.props['aria-pressed'], true)
+  openedColumn.props.onClick()
+  assert.equal(visible, false)
+  const closedColumn = sandbox.VaultColumnToggle({ ...props, visible, label: 'Show ' + side })
+  assert.equal(closedColumn.props.children.props.name, openedColumn.props.children.props.name)
+  assert.equal(closedColumn.props['aria-pressed'], false)
+  assert.equal(closedColumn.props['aria-label'], 'Show ' + side)
+  closedColumn.props.onClick()
+  assert.equal(visible, true)
+}
+assert.equal(sandbox.EditIcon({ name: 'pushpin' }).type, 'svg', 'pinning uses a pushpin icon rather than the host map marker')
 const directive = registrations.find(entry => entry.area === 'transcript.directives' && entry.data?.name === 'vault-note')
 const renderCard = relative => { const element = directive.data.render({ attrs: { vault: 'synthetic', path: relative }, vaultPath: '/synthetic', sessionId: 'chat-a', streaming: false }); return element.type(element.props) }
 assert.equal(renderCard('Missing.md').props.children[3].props.children, 'transcriptOpenNote', 'a closed note shows Open in Vault View')
@@ -142,3 +162,74 @@ disposers.forEach(fn => fn())
 assert.equal(panes.has(snapshotId), false, 'unloading releases the room copy')
 assert.equal(atom('plugin-workspace:' + first).listenerCount(), 0, 'dispose releases visibility listeners')
 console.log('Vault View workspace tabs: OK (SDK dock, visibility selection, hide/restore, listener cleanup)')
+
+;(async () => {
+  const stage = []
+  sandbox.useEffect = effect => { effect() }
+  sandbox.host.state = {
+    overviewOpen: atom('overview'),
+    focusedStoredSessionId: { get: () => 'stored-chat' },
+    focusedSessionOwner: { get: () => ({ connectionId: 'chat-source', profile: 'chat-agent' }) },
+    connectionId: { get: () => 'other-source' },
+    profile: { get: () => 'other-agent' },
+  }
+  sandbox.host.navigate = path => stage.push(path)
+  sandbox.host.openSession = () => { throw Error('changing the active session is not permitted') }
+  sandbox.window = {
+    location: { href: 'https://synthetic.test/#/vault-view' },
+    navigation: { currentEntry: { index: 1 }, entries: () => [
+      { sameDocument: true, url: 'https://synthetic.test/#/bots/conversation' },
+    ] },
+  }
+  sandbox.VaultSidebarPage({ onOpen: options => stage.push(options.standalone ? 'standalone' : 'toggle Vault View') })
+  assert.deepEqual(stage, ['/bots/conversation', 'toggle Vault View'])
+})().catch(error => { console.error(error); process.exitCode = 1 })
+
+;(async () => {
+  sandbox.window = undefined
+  const fallbackDisposers = []
+  const granted = { id: 'granted', path: '/synthetic' }
+  let grantedFolders = []
+  sandbox.plugin.register({ ...ctx, files: {
+    requestFolder() { throw Error('preview must not prompt for a folder') },
+    folders: async () => grantedFolders,
+    readText: async (id, path) => ({ ok: id === granted.id && path === 'Exact.md', text: '# Local note' }),
+  }, onDispose: fn => fallbackDisposers.push(fn) })
+  saved.set('vault-view:vault-path', '/synthetic')
+  sandbox.host.getGateway = () => ({ sessionWire: 'canonical' })
+  sandbox.host.state.focusedStoredSessionId = { get: () => 'chat-a' }
+  sandbox.host.state.focusedSessionId = { get: () => 'runtime-a' }
+  sandbox.host.request = async () => { throw Object.assign(new Error('permission_denied'), { code: 4003 }) }
+  const target = { vault: 'synthetic', path: 'Exact.md' }
+  const beforePreview = opened.length
+  assert.equal(await sandbox.actOnTranscriptVaultNote(target, 'chat-a', 'open'), false)
+  assert.equal(opened.length, beforePreview, 'an unavailable live note must not open an empty folder pane')
+  const delivery = { path: '/somewhere/Exact.md', resolveUrl: async () => 'data:text/markdown;base64,IyBEZWxpdmVyZWQ=' }
+  const delivered = await sandbox.actOnTranscriptVaultNote(target, 'chat-a', 'open', delivery)
+  assert.equal(panes.get(delivered).render().type.name, 'DeliveredNotePreview')
+  assert.equal(panes.get(delivered).render().props.text, '# Delivered')
+  assert.equal(await sandbox.actOnTranscriptVaultNote(target, 'chat-a', 'open', delivery), delivered)
+  assert.equal(opened.length, beforePreview + 1, 'repeated click reveals the same preview')
+  grantedFolders = [granted]
+  const requested = await sandbox.actOnTranscriptVaultNote(target, 'chat-a', 'open')
+  assert.equal(panes.get(requested).render().props.localOnly, true, 'a refused terminal session uses the independent SDK folder reader')
+  assert.equal(panes.get(requested).render().props.initialPath, '/synthetic/Exact.md')
+  assert.equal(opened.at(-1).surface, 'tool-panel')
+  fallbackDisposers.forEach(fn => fn())
+  delete sandbox.host.getGateway
+  delete sandbox.host.request
+  const dirtyRegistration = []
+  sandbox.plugin.register({ ...ctx, onDispose: fn => dirtyRegistration.push(fn) })
+  const id = sandbox.testTabs.open('/synthetic/Draft.md')
+  atom('plugin-workspace:' + id).set(true)
+  sandbox.testTabs.updatePath(id, '/synthetic/Next.md')
+  assert.equal(opened.at(-1).id, id)
+  assert.equal(opened.at(-1).title, 'Next')
+  sandbox.testTabs.dirty(id, '/synthetic/Next.md')
+  const registrationsBeforeClose = opened.length
+  panes.get(id).onClose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(opened.length, registrationsBeforeClose, 'keeping a draft does not reopen the closed tab')
+  assert.ok(Array.from(saved).some(([key, value]) => key.includes(':draft:') && key.includes('Next.md') && value.raw === 'draft'))
+  dirtyRegistration.forEach(dispose => dispose())
+})().catch(error => { console.error(error); process.exitCode = 1 })

@@ -40,7 +40,10 @@ with tempfile.TemporaryDirectory(prefix="vault-view-portable-") as temp:
     previous = os.environ.get("WIKI_PATH")
     os.environ["WIKI_PATH"] = str(root / "Notes")
     try:
-      with patch.object(Path, "home", return_value=Path(temp)), patch.dict(os.environ, {"HERMES_HOME": str(Path(temp) / ".hermes")}):
+      with patch.object(Path, "home", return_value=Path(temp)), patch.dict(os.environ, {"VAULT_VIEW_ENABLE_NOTE_DELIVERY": "1", "HERMES_HOME": str(Path(temp) / ".hermes")}):
+        with patch.dict(os.environ, {"VAULT_VIEW_ENABLE_NOTE_DELIVERY": "0"}):
+            assert json.loads(module.present_note({"path": "Notes/Résumé été.md"}))["error"] == "delivery_disabled"
+            assert not (Path(temp) / ".hermes" / "cache").exists()
         valid = json.loads(module.present_note({"path": "Notes/Résumé été.md"}))
         delivered = Path(valid["file"])
         assert valid["success"] is True

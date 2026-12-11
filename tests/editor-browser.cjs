@@ -8,7 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
   try {
     const page = await browser.newPage()
     await page.setContent('<article id="editor" contenteditable="true"></article>')
-    const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8')
+    const source = require('./plugin-source.cjs')()
       .replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
     await page.addScriptTag({ content: source })
     await page.evaluate(() => {
@@ -287,8 +287,28 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
     await page.evaluate(() => {
       setVaultUiLanguage('en', false)
       window.remoteSource = '![Screenshot](https://remote.example/picture.svg)\n'
-      document.getElementById('editor').innerHTML = marked.parse(remoteSource, { currentPath: '/vault/Note.md', vaultPath: '/vault', allFiles: [], allAssets: [] })
+      renderSourcePreservingEditor(document.getElementById('editor'), remoteSource, {
+        currentPath: '/vault/Note.md', vaultPath: '/vault', allFiles: [], allAssets: [],
+      })
+      const unexpected = document.createElement('div')
+      unexpected.id = 'sanitizer-boundary'
+      unexpected.innerHTML = sanitizeVaultMarkdownHtml(
+        '<script type="application/json">synthetic</script><a onclick="" style="color: red" href="#" data-wikilink="Note">Note</a>' +
+        '<img src="https://remote.example/unexpected.svg" srcset="https://remote.example/alternate.svg 2x">',
+      )
+      document.body.append(unexpected)
     })
+    const sanitized = await page.evaluate(() => {
+      const root = document.getElementById('sanitizer-boundary')
+      const anchor = root.querySelector('a')
+      const image = root.querySelector('img')
+      return {
+        script: Boolean(root.querySelector('script')),
+        handler: anchor.hasAttribute('onclick'), style: anchor.hasAttribute('style'),
+        link: anchor.dataset.wikilink, src: image.getAttribute('src'), srcset: image.getAttribute('srcset'),
+      }
+    })
+    assert.deepEqual(sanitized, { script: false, handler: false, style: false, link: 'Note', src: null, srcset: null })
     await page.waitForTimeout(150)
     assert.equal(remoteRequests, 0, 'default remote-image policy makes no requests')
     assert.equal(await page.evaluate(() => visualEditorToMarkdown(document.getElementById('editor')).trim()), '![Screenshot](https://remote.example/picture.svg)', 'blocked image retains Markdown source')
@@ -297,6 +317,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
     assert.equal(remoteRequests, 1, 'explicit opt-in loads the existing image without reparsing the note')
     await page.evaluate(() => setPrivacyPreference(STORAGE_REMOTE_IMAGES, false, false))
     assert.equal(await page.locator('#editor img').getAttribute('src'), null, 'opt-out removes existing remote sources')
+    assert.equal(await page.evaluate(() => visualEditorToMarkdown(document.getElementById('editor'))), '![Screenshot](https://remote.example/picture.svg)\n')
     console.log('Vault View browser remote privacy: OK (no default request, explicit load, source retained)')
     await page.setContent('<div class="ov-main" style="height:220px;width:600px;overflow:auto"><div id="mount"></div></div>')
     await page.evaluate(() => {

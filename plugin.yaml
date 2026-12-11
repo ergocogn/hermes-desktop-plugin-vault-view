@@ -1,5 +1,5 @@
 name: vault-view
-version: 0.5.5
+version: 0.6.0
 description: Local Markdown vault workspace for Hermes Desktop with optional portable note delivery.
 manifest_version: 1
 author: ergoCogn sàrl
@@ -12,5 +12,6 @@ provides_tools:
 requires_env: []
 optional_env:
   - WIKI_PATH
+  - VAULT_VIEW_ENABLE_NOTE_DELIVERY
 python_dependencies: []
 requires_hermes: ">=0.21.5"

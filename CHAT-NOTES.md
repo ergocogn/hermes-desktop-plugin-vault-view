@@ -1,4 +1,4 @@
-# Conversation → Vault View 0.5.5
+# Conversation → Vault View 0.6.0
 
 For a requested file, use `vault_view_present_note` and include its returned `media` value **exactly once**. Do not also emit `::vault-note`: Desktop already renders the attachment as a Vault View card, and clients without the plugin show the directive as raw text. The tool returns this delivery guidance in English and French; it does not modify another plugin or skill. The legacy directive below is only for Desktop-only navigation and older conversations.
 
@@ -14,7 +14,7 @@ The directive renders a compact Markdown file card with its filename, **Download
 
 The action accepts only relative Markdown paths in the configured vault. Absolute paths, protocols, traversal, control characters, encoded paths and internal metadata/trash paths are refused. Existing canonical containment/stat checks also reject missing notes and symlink escapes. No external opener or protocol protection changes are introduced.
 
-Compatibility is feature-detected: requires the public SDK `TRANSCRIPT_DIRECTIVE_AREA`, directive `sessionId` and focused-session atoms, plus the existing Vault View Unix/WSL transport. On unsupported/disabled clients the directive may stay literal or refuse; use the native Vault View palette/open-tab bridge instead. Version 0.5.5 uses the public SDK without a core patch, new runtime dependency or settings migration.
+Vault View feature-detects the public SDK `TRANSCRIPT_DIRECTIVE_AREA`, directive `sessionId` and focused-session atoms, and uses the Unix/WSL filesystem transport. On unsupported or disabled clients the directive may stay literal or refuse. The Vault View palette and open-tab bridge remain available.
 
 ## Client installation and activation
 
@@ -25,6 +25,8 @@ Unified packages have a `.hermes-package.json` marker and are opt-in. A fresh De
 The standard `::preview` and MEDIA cards are owned by the host. Vault View's card follows their presentation but does not reuse their private component or provide a native Preview action. Its download action uses the public SDK gateway save function, with the validated canonical path. The legacy directive remains the supported navigation extension for Desktop-only installs; the optional agent tool and media renderer below provide a portable file card without a core patch or protocol bypass.
 
 ## Portable file delivery
+
+Note delivery requires explicit opt-in at the gateway. Set `VAULT_VIEW_ENABLE_NOTE_DELIVERY=1` in the gateway process environment and restart the gateway. Only opt in where every caller of that agent is authorized to request vault attachments.
 
 When the optional agent half is installed and enabled in the same unified package as the Desktop half, Vault View records its configured vault root in a private gateway-side file. `vault_view_present_note` checks an existing vault-relative `.md` path against that root and returns a canonical `MEDIA:` reference. `WIKI_PATH` remains a fallback for standalone agent installs. The agent includes that reference in its reply only when the user asked to see or download the note. Hermes then shows its ordinary file card on clients without Vault View, including Android clients that support Hermes file attachments. The Desktop SDK `TOOL_MEDIA_RENDERER_AREA` replaces that card with the two-action Vault View card only when Hermes confirms that the file came from this package's tool and the Desktop vault matches. A direct Desktop-only install or a disabled agent half keeps the native file card. The existing `::vault-note` directive remains for older chats.
 

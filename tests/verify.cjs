@@ -8,7 +8,7 @@ if (args.some(arg => arg !== '--browser')) {
 }
 const root = path.resolve(__dirname, '..')
 const suites = ['package', 'run-tests', 'catalog-policy', 'canvas-security', 'workspace-tabs', 'session-workspaces', 'file-bytes', 'io-diagnostics', 'progressive-reading', 'attachment-opening', 'image-preview', 'image-boundary', 'scan-isolation', 'vault-gateway']
-if (args.includes('--browser')) suites.push('editor-browser')
+if (args.includes('--browser')) suites.push('editor-browser', 'tree-browser')
 const commands = [['--check', path.join(root, 'plugin.js')], ...suites.map(name => [path.join(__dirname, name + '.cjs')])]
 for (const command of commands) {
   const result = spawnSync(process.execPath, command, { cwd: root, env: process.env, stdio: 'inherit' })

@@ -14,7 +14,7 @@ const sandbox = {
   console, TextEncoder, TextDecoder, Uint8Array, btoa, atob,
   host: { request: async (_, { command }) => ({ result: { code: 0, stdout: shell(command).slice(-4000) } }) },
 }
-const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8').replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
+const source = require('./plugin-source.cjs')().replace(/^import .*$/gm, '').replace('export default {', 'globalThis.plugin = {')
 vm.runInNewContext(source + '\nglobalThis.preview = readImageThumbnailDataUrl', sandbox)
 ;(async () => {
   try {
